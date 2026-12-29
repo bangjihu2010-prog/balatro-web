@@ -2167,8 +2167,11 @@
 
     function setupNewAnte() {
       state.blindIndex = 0;
-      let pool = BOSS_DEFS.filter(b => !state.usedBosses.includes(b.id));
-      if (!pool.length) { state.usedBosses = []; pool = BOSS_DEFS.slice(); }
+      const isFinisherAnte = state.ante % 8 === 0;
+      const FINISHER_IDS = new Set(['acorn', 'crimson']);
+      const basePool = BOSS_DEFS.filter(b => isFinisherAnte ? FINISHER_IDS.has(b.id) : !FINISHER_IDS.has(b.id));
+      let pool = basePool.filter(b => !state.usedBosses.includes(b.id));
+      if (!pool.length) { state.usedBosses = state.usedBosses.filter(id => !basePool.some(b => b.id === id)); pool = basePool.slice(); }
       const chosen = pool[Math.floor(Math.random() * pool.length)];
       state.usedBosses.push(chosen.id);
       state.boss = { ...chosen };
@@ -2283,9 +2286,9 @@
         state.selectedIds.push(cardId);
         if (el) el.classList.add('selected');
       }
+      saveGame();
       SoundFX.play('select');
       updateHandPreview();
-      saveGame();
     }
 
     function updateHandPreview() {
