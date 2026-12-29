@@ -1031,7 +1031,8 @@
       { id: 'hook',    name: '갈고리',        desc: '핸드 플레이마다 손패 2장 무작위 버림' },
       { id: 'water',   name: '절제',          desc: '버리기 0회로 시작' },
       { id: 'psychic', name: '사이킥',        desc: '반드시 정확히 5장을 플레이해야 함' },
-      { id: 'suit_s',  name: '곤봉',          desc: '모든 ♣ 클럽 카드 디버프', suit: 'C' },
+      { id: 'club',    name: '곤봉',          desc: '모든 ♣ 클럽 카드 디버프', suit: 'C' },
+      { id: 'goad',    name: '가시',          desc: '모든 ♠ 스페이드 카드 디버프', suit: 'S' },
       { id: 'suit_h',  name: '머리',          desc: '모든 ♥ 하트 카드 디버프', suit: 'H' },
       { id: 'suit_d',  name: '창문',          desc: '모든 ♦ 다이아몬드 카드 디버프', suit: 'D' },
       { id: 'acorn',   name: '호박색 도토리', desc: '모든 조커를 뒤집고 무작위로 섞음' },
@@ -1062,6 +1063,7 @@
       { id: 'card_sharp',  name: '카드 샤프',     cost: 6, rarity: 'uncommon', desc: '이번 라운드 이미 낸 족보 재사용 시 ×3 배수' },
       { id: 'golden',      name: '황금 조커',     cost: 4, rarity: 'common',   desc: '라운드 종료 시 +$4 획득' },
       { id: 'gros_michel', name: '그로 미셸',     cost: 5, rarity: 'common',   desc: '+15 배수 (라운드 종료 시 1/6 확률 소멸)' },
+      { id: 'cavendish',   name: '캐번디시',      cost: 4, rarity: 'common',   desc: '×3 배수 (라운드 종료 시 1/1000 확률 소멸)' },
       { id: 'blueprint',   name: '청사진',       cost: 10, rarity: 'rare',    desc: '바로 오른쪽 조커의 능력을 복제합니다' },
       { id: 'brainstorm',  name: '브레인스토밍', cost: 10, rarity: 'rare',    desc: '가장 왼쪽 조커의 능력을 복제합니다' }
     ];
@@ -1101,7 +1103,9 @@
       { id: 'grabber',      name: '손잡이',         cost: 10, desc: '매 라운드 핸드 횟수 +1' },
       { id: 'wasteful',     name: '낭비자',         cost: 10, desc: '매 라운드 버리기 횟수 +1' },
       { id: 'crystal_ball', name: '수정구',         cost: 10, desc: '소모품 슬롯 +1 (최대 3칸)' },
-      { id: 'clearance',    name: '클리어런스 세일', cost: 10, desc: '상점 모든 항목 25% 할인' }
+      { id: 'clearance',    name: '클리어런스 세일', cost: 10, desc: '상점 모든 항목 25% 할인' },
+      { id: 'seed_money',   name: '종자돈',         cost: 10, desc: '라운드당 이자 상한 $5 → $10 ($50 기준)' },
+      { id: 'money_tree',   name: '돈나무',         cost: 10, req: 'seed_money', desc: '라운드당 이자 상한 $10 → $20 ($100 기준)' }
     ];
     const VOUCHER_MAP = Object.fromEntries(VOUCHER_DEFS.map(v => [v.id, v]));
 
@@ -1503,7 +1507,7 @@
             arrowhead:['#064e3b','#10b981','#d1fae5'], onyx:['#022c22','#34d399','#0f172a'],
             bloodstone:['#450a0a','#ef4444','#2a0606'], rough_gem:['#1e3a8a','#60a5fa','#dbeafe'],
             constell:['#020617','#38bdf8','#0f172a'], golden:['#78350f','#fbbf24','#fef08a'],
-            gros_michel:['#0369a1','#7dd3fc','#bae6fd'], steel_joker:['#334155','#94a3b8','#cbd5e1'],
+            gros_michel:['#0369a1','#7dd3fc','#bae6fd'], cavendish:['#78350f','#fde047','#fef9c3'], steel_joker:['#334155','#94a3b8','#cbd5e1'],
             green:['#14532d','#4ade80','#dcfce7'], mime:['#1e293b','#64748b','#f1f5f9'],
             banner:['#7f1d1d','#f59e0b','#fef3c7'], mystic:['#1e1b4b','#818cf8','#312e81'],
             scholar:['#312e81','#818cf8','#e0e7ff'], card_sharp:['#450a0a','#f43f5e','#1c1917']
@@ -1514,7 +1518,7 @@
           const lc = isDark ? '#cbd5e1' : '#64748b';
           'JOKER'.split('').forEach((ch, i) => { this.drawChar(ctx, ch, 5, 7 + i * 7, lc); this.drawChar(ctx, ch, w - 8, 42 + i * 7, lc); });
 
-          if (id === 'gros_michel') {
+          if (id === 'gros_michel' || id === 'cavendish') {
             ctx.fillStyle = '#451a03'; ctx.fillRect(34, 15, 5, 6);
             ctx.fillStyle = '#ca8a04'; ctx.fillRect(20, 21, 18, 34); ctx.fillRect(16, 30, 12, 26); ctx.fillRect(18, 52, 24, 9);
             ctx.fillStyle = '#facc15'; ctx.fillRect(22, 22, 13, 30); ctx.fillRect(18, 31, 9, 22); ctx.fillRect(20, 52, 18, 7);
@@ -1962,6 +1966,7 @@
     function normalizeSavedState(s) {
       if (s.sortMode !== 'suit' && s.sortMode !== 'rank' && s.sortMode !== 'manual') s.sortMode = 'rank';
       if (typeof s.victoryShown !== 'boolean') s.victoryShown = false;
+      if (typeof s.grosExtinct !== 'boolean') s.grosExtinct = false;
       if (!s.stats || typeof s.stats !== 'object') s.stats = { bestHand: 0, totalHands: 0, totalDiscards: 0 };
       if (!Array.isArray(s.hand)) s.hand = [];
       if (!Array.isArray(s.selectedIds)) s.selectedIds = [];
@@ -2123,6 +2128,7 @@
         deckId,
         sortMode: 'rank',
         victoryShown: false,
+        grosExtinct: false,
         stats: { bestHand: 0, totalHands: 0, totalDiscards: 0 },
         ante: 1,
         blindIndex: 0,
@@ -2177,12 +2183,27 @@
       state.boss = { ...chosen };
       const tags = shuffle(TAG_DEFS);
       state.anteTags = [tags[0].id, tags[1].id];
-      const availV = VOUCHER_DEFS.filter(v => !state.vouchers.includes(v.id));
+      const availV = VOUCHER_DEFS.filter(v => !state.vouchers.includes(v.id) && (!v.req || state.vouchers.includes(v.req)));
       state.anteVoucher = availV.length ? { id: availV[Math.floor(Math.random() * availV.length)].id, bought: false } : null;
     }
 
+    function formatScore(n) {
+      if (!Number.isFinite(n)) return '∞';
+      if (Math.abs(n) >= 1e12) return n.toExponential(2);
+      return Math.round(n).toLocaleString();
+    }
+
     function calcTargetScore(ante, blindIdx) {
-      const base = ante <= 8 ? ANTE_BASE[ante] : Math.floor(50000 * Math.pow(1.65, ante - 8));
+      let base;
+      if (ante <= 8) {
+        base = ANTE_BASE[ante];
+      } else {
+        const a = 50000, b = 1.6, c = ante - 8, d = 1 + 0.2 * (ante - 8);
+        const raw = Math.floor(a * Math.pow(b + Math.pow(0.75 * c, d), c));
+        if (!Number.isFinite(raw)) return raw;
+        const mag = Math.pow(10, Math.floor(Math.log10(raw) - 1));
+        base = Math.floor(raw / mag) * mag;
+      }
       const mult = blindIdx === 0 ? 1 : blindIdx === 1 ? 1.5 : 2;
       let target = Math.floor(base * mult);
       if (blindIdx === 2 && state.boss && state.boss.id === 'wall') target = Math.floor(target * 2);
@@ -2427,19 +2448,19 @@
       const el = document.getElementById('ui-round-score');
       if (!el) return Promise.resolve();
       if (roundScoreRaf) cancelAnimationFrame(roundScoreRaf);
-      if (fromVal === toVal) { el.textContent = toVal.toLocaleString(); return Promise.resolve(); }
+      if (fromVal === toVal) { el.textContent = formatScore(toVal); return Promise.resolve(); }
       const duration = Math.max(120, Math.round(340 / gameSpeed));
       const start = performance.now();
       return new Promise((resolve) => {
         const tick = (now) => {
           const t = Math.min(1, (now - start) / duration);
           const ease = 1 - Math.pow(1 - t, 3);
-          el.textContent = Math.round(fromVal + (toVal - fromVal) * ease).toLocaleString();
+          el.textContent = formatScore(Math.round(fromVal + (toVal - fromVal) * ease));
           if (t < 1) {
             roundScoreRaf = requestAnimationFrame(tick);
           } else {
             roundScoreRaf = null;
-            el.textContent = toVal.toLocaleString();
+            el.textContent = formatScore(toVal);
             resolve();
           }
         };
@@ -2463,7 +2484,7 @@
         const t = Math.min(1, (now - start) / dur);
         const curC = Math.round(fromC + (chips - fromC) * t);
         const curM = fromM + (mult - fromM) * t;
-        cEl.textContent = curC.toLocaleString();
+        cEl.textContent = formatScore(curC);
         mEl.textContent = (t === 1 && Number.isInteger(mult)) ? String(mult) : (Math.abs(curM - Math.round(curM)) < 0.05 ? String(Math.round(curM)) : curM.toFixed(1));
         if (t < 1) calcCountRaf = requestAnimationFrame(tick);
         else calcCountRaf = null;
@@ -2648,6 +2669,7 @@
             }
             else if (target.id === 'constell' && (target.val || 1) > 1) { mult *= target.val; spawnFloat(jEl, `×${target.val}`, 'xmult'); hit = 'xmult'; }
             else if (target.id === 'gros_michel') { mult += 15; spawnFloat(jEl, '+15배', 'mult'); hit = true; }
+            else if (target.id === 'cavendish') { mult *= 3; spawnFloat(jEl, '×3', 'xmult'); hit = 'xmult'; }
             if (hit) {
               const isX = hit === 'xmult';
               SoundFX.play(isX ? 'xmult' : 'mult', step++);
@@ -2713,7 +2735,8 @@
         }
       }
       state.jokers = state.jokers.filter(j => {
-        if (j.id === 'gros_michel' && Math.random() < 1 / 6) { showToast('그로 미셸이 1/6 확률로 소멸했습니다!'); return false; }
+        if (j.id === 'gros_michel' && Math.random() < 1 / 6) { state.grosExtinct = true; showToast('그로 미셸이 1/6 확률로 소멸했습니다! (캐번디시 해금)'); return false; }
+        if (j.id === 'cavendish' && Math.random() < 1 / 1000) { showToast('캐번디시가 1/1000 확률로 소멸했습니다!'); return false; }
         return true;
       });
 
@@ -2721,7 +2744,8 @@
       const isGreen = state.deckId === 'green';
       const handB = isGreen ? state.handsLeft * 2 : state.handsLeft;
       const discB = isGreen ? state.discardsLeft : 0;
-      const interest = isGreen ? 0 : Math.min(5, Math.floor(state.money / 5));
+      const interestCap = state.vouchers.includes('money_tree') ? 20 : state.vouchers.includes('seed_money') ? 10 : 5;
+      const interest = isGreen ? 0 : Math.min(interestCap, Math.floor(state.money / 5));
       const goldJ = state.jokers.filter(j => j.id === 'golden').length * 4;
       let mimeCount = 0;
       for (let ji = 0; ji < state.jokers.length; ji++) {
@@ -2743,7 +2767,7 @@
       const rows = [row('블라인드 보상', base)];
       if (handB > 0) rows.push(row(`남은 핸드 (${state.handsLeft} × $${isGreen ? 2 : 1})`, handB));
       if (discB > 0) rows.push(row(`남은 버리기 (${state.discardsLeft} × $1)`, discB));
-      if (interest > 0) rows.push(row('이자 ($5당 $1, 최대 $5)', interest));
+      if (interest > 0) rows.push(row(`이자 ($5당 $1, 최대 $${interestCap})`, interest));
       if (goldJ > 0) rows.push(row('황금 조커', goldJ));
       if (goldC > 0) rows.push(row('손에 남은 골드 카드', goldC));
       if (invB > 0) rows.push(row('투자 태그 보상', invB));
@@ -2769,21 +2793,40 @@
       saveGame(); renderAll();
     }
 
+    function rollJokerEdition() {
+      const er = Math.random();
+      if (er < 0.003) return 'neg';
+      if (er < 0.006) return 'poly';
+      if (er < 0.020) return 'holo';
+      if (er < 0.040) return 'foil';
+      return null;
+    }
+
     function pickRandomJokerDef(rarityFilter = null) {
+      const rarity = rarityFilter || (() => {
+        const rr = Math.random();
+        return rr < 0.70 ? 'common' : rr < 0.95 ? 'uncommon' : 'rare';
+      })();
+      const eligible = JOKER_DEFS.filter(j => {
+        if (j.id === 'gros_michel' && state.grosExtinct) return false;
+        if (j.id === 'cavendish' && !state.grosExtinct) return false;
+        return true;
+      });
       const owned = new Set(state.jokers.map(j => j.id));
-      let pool = JOKER_DEFS.filter(j => !owned.has(j.id) && (!rarityFilter || j.rarity === rarityFilter));
-      if (!pool.length) pool = JOKER_DEFS.filter(j => !rarityFilter || j.rarity === rarityFilter);
+      let pool = eligible.filter(j => !owned.has(j.id) && j.rarity === rarity);
+      if (!pool.length) pool = eligible.filter(j => j.rarity === rarity);
+      if (!pool.length) pool = eligible.filter(j => !owned.has(j.id));
+      if (!pool.length) pool = eligible;
       return pool[Math.floor(Math.random() * pool.length)];
     }
 
     function rollSingleShopItem(free = false) {
-      const r = Math.random();
-      if (r < 0.68) {
+      const r = Math.random() * 28;
+      if (r < 20) {
         const def = pickRandomJokerDef();
-        const er = Math.random();
-        const ed = er < 0.03 ? 'neg' : er < 0.08 ? 'poly' : er < 0.15 ? 'holo' : er < 0.24 ? 'foil' : null;
+        const ed = rollJokerEdition();
         return { kind: 'joker', id: def.id, edition: ed, cost: free ? 0 : getJokerBuyPrice(def.id, ed), sold: false };
-      } else if (r < 0.84) {
+      } else if (r < 24) {
         const def = TAROT_DEFS[Math.floor(Math.random() * TAROT_DEFS.length)];
         return { kind: 'tarot', id: def.id, cost: free ? 0 : applyDiscount(3), sold: false };
       } else {
@@ -2878,17 +2921,23 @@
       for (let i = 0; i < def.count; i++) {
         if (def.id === 'arcana') choices.push({ kind: 'tarot', id: TAROT_DEFS[Math.floor(Math.random() * TAROT_DEFS.length)].id, picked: false });
         else if (def.id === 'celestial') { const u = getUnlockedHands(); choices.push({ kind: 'planet', id: u[Math.floor(Math.random() * u.length)].id, picked: false }); }
-        else if (def.id === 'buffoon') choices.push({ kind: 'joker', id: pickRandomJokerDef().id, edition: Math.random() < 0.15 ? 'foil' : null, picked: false });
+        else if (def.id === 'buffoon') choices.push({ kind: 'joker', id: pickRandomJokerDef().id, edition: rollJokerEdition(), picked: false });
         else if (def.id === 'spectral') choices.push({ kind: 'spectral', id: SPECTRAL_DEFS[Math.floor(Math.random() * SPECTRAL_DEFS.length)].id, picked: false });
         else {
-          const enhs = [null, null, 'bonus', 'mult', 'wild', 'glass', 'steel', 'stone', 'gold', 'lucky'];
-          const seals = [null, null, null, 'red', 'gold', 'blue', 'purple'];
+          const enhPool = ['bonus', 'mult', 'wild', 'glass', 'steel', 'stone', 'gold', 'lucky'];
+          const sealPool = ['red', 'gold', 'blue', 'purple'];
+          const cardEnh = Math.random() < 0.40 ? enhPool[Math.floor(Math.random() * enhPool.length)] : null;
+          const cardSeal = Math.random() < 0.20 ? sealPool[Math.floor(Math.random() * sealPool.length)] : null;
+          let cardEd = null;
+          if (Math.random() < 0.08) {
+            const edR = Math.random();
+            cardEd = edR < 0.50 ? 'foil' : edR < 0.85 ? 'holo' : 'poly';
+          }
           choices.push({
             kind: 'playing',
             card: {
               id: nextUid('c'), suit: SUITS[Math.floor(Math.random() * 4)], rank: RANKS[Math.floor(Math.random() * RANKS.length)],
-              enh: enhs[Math.floor(Math.random() * enhs.length)], edition: Math.random() < 0.12 ? 'foil' : null,
-              seal: seals[Math.floor(Math.random() * seals.length)]
+              enh: cardEnh, edition: cardEd, seal: cardSeal
             },
             picked: false
           });
@@ -3291,7 +3340,7 @@
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:left;font-size:13px;">
             <div style="background:#14191f;padding:9px 10px;border-radius:9px;">
               <div style="font-size:11px;color:#94a3b8;">최고 핸드 점수</div>
-              <div class="font-num" style="font-size:17px;color:#38bdf8;">${(stats.bestHand || 0).toLocaleString()}</div>
+              <div class="font-num" style="font-size:17px;color:#38bdf8;">${formatScore(stats.bestHand || 0)}</div>
             </div>
             <div style="background:#14191f;padding:9px 10px;border-radius:9px;">
               <div style="font-size:11px;color:#94a3b8;">최다 사용 족보</div>
@@ -3324,7 +3373,7 @@
         <div style="text-align:center;display:flex;flex-direction:column;gap:12px;">
           <h2 style="margin:0;color:var(--coral);font-size:26px;">게임 오버</h2>
           <div style="font-size:14px;color:#cbd5e1;">Ante ${state.ante} · 라운드 ${state.round}에서 패배했습니다.</div>
-          <div class="font-num" style="font-size:18px;color:#fff;">${state.score.toLocaleString()} / ${state.targetScore.toLocaleString()}</div>
+          <div class="font-num" style="font-size:18px;color:#fff;">${formatScore(state.score)} / ${formatScore(state.targetScore)}</div>
           <button class="btn-shop-next" style="padding:12px;" onclick="closeModal();openTitleOverlay();">새 런 시작</button>
         </div>
       `);
@@ -3569,9 +3618,9 @@
       titleEl.classList.toggle('boss', state.blindIndex === 2);
       document.getElementById('ui-blind-desc').textContent = state.blindIndex === 2 ? state.boss.desc : (state.blindIndex === 0 ? '기본 라운드' : '목표 점수 1.5배');
       document.getElementById('ui-blind-chip').innerHTML = `<img src="${PixelArt.getChip(state.blindIndex)}" class="pixel-sprite chip-sprite" alt="" />`;
-      document.getElementById('ui-target-score').textContent = state.targetScore.toLocaleString();
+      document.getElementById('ui-target-score').textContent = formatScore(state.targetScore);
       document.getElementById('ui-blind-reward').textContent = `보상: ${'$'.repeat(state.blindIndex + 3)}`;
-      document.getElementById('ui-round-score').textContent = state.score.toLocaleString();
+      document.getElementById('ui-round-score').textContent = formatScore(state.score);
       document.getElementById('ui-hands').textContent = state.handsLeft;
       document.getElementById('ui-discards').textContent = state.discardsLeft;
       document.getElementById('ui-money').textContent = `$${state.money}`;
@@ -3668,7 +3717,7 @@
             <img src="${PixelArt.getChip(i)}" class="pixel-sprite chip-sprite" alt="" />
             <div class="blind-col-score">
               <div style="font-size:10.5px;color:#94a3b8;font-weight:800;">최소 득점</div>
-              <div class="font-num" style="font-size:21px;color:#ff6b6b;">${calcTargetScore(state.ante, i).toLocaleString()}</div>
+              <div class="font-num" style="font-size:21px;color:#ff6b6b;">${formatScore(calcTargetScore(state.ante, i))}</div>
               <div style="font-size:11px;color:var(--gold);font-weight:800;">보상: ${'$'.repeat(i+3)}</div>
             </div>
             ${i === 2
