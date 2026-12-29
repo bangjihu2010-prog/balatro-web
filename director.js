@@ -41,6 +41,33 @@
       this.hitstop = Math.max(this.hitstop, ms / 1000);
     }
 
+    impact(intensity = 1) {
+      if (this.reducedMotion) return;
+      const lvl = Math.max(0.5, Math.min(2, Number(intensity) || 1));
+      this.shake(5.5 * lvl);
+      this.freeze(Math.round(35 * lvl));
+      const vig = document.getElementById('impact-vignette');
+      if (vig) {
+        vig.classList.add('is-tight');
+        clearTimeout(this._vigTimer);
+        this._vigTimer = setTimeout(() => vig.classList.remove('is-tight'), 190);
+      }
+      const ab = document.getElementById('aberration-fx');
+      if (ab) {
+        ab.classList.add('is-hit');
+        clearTimeout(this._abTimer);
+        this._abTimer = setTimeout(() => ab.classList.remove('is-hit'), 150);
+      }
+      const sb = document.querySelector('.score-box');
+      if (sb) {
+        sb.classList.remove('is-hit');
+        void sb.offsetWidth;
+        sb.classList.add('is-hit');
+        clearTimeout(this._sbTimer);
+        this._sbTimer = setTimeout(() => sb.classList.remove('is-hit'), 260);
+      }
+    }
+
     burst(x, y, color, count = 14, opts = {}) {
       if (this.reducedMotion || !this.ctx) return;
       const speedMin = opts.speedMin || 60;
