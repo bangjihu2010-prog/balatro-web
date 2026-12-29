@@ -1,0 +1,68 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null",
+        "displayName": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+        },
+        "updatedAt": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isNumber()"
+        },
+        "wins": { ".write": false },
+        "losses": { ".write": false }
+      }
+    },
+    "rooms": {
+      "$roomCode": {
+        ".read": "auth != null",
+        ".write": false
+      }
+    },
+    "matches": {
+      "$matchId": {
+        "public": {
+          ".read": "auth != null && data.child('players/' + auth.uid).exists()",
+          ".write": false
+        },
+        "private": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": false
+          }
+        },
+        "actions": {
+          "$uid": {
+            "$actionId": {
+              ".read": "auth != null && auth.uid === $uid",
+              ".write": false
+            }
+          }
+        },
+        "showdown": {
+          ".read": "auth != null && root.child('matches/' + $matchId + '/public/players/' + auth.uid).exists()",
+          ".write": false
+        },
+        "presence": {
+          ".read": "auth != null && root.child('matches/' + $matchId + '/public/players/' + auth.uid).exists()",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('matches/' + $matchId + '/public/players/' + auth.uid).exists()",
+            "online": {
+              ".validate": "newData.isBoolean()"
+            },
+            "lastSeen": {
+              ".validate": "newData.isNumber()"
+            },
+            "connectedAt": {
+              ".validate": "newData.isNumber()"
+            }
+          }
+        }
+      }
+    }
+  }
+}
