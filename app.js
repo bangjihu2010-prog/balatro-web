@@ -284,12 +284,26 @@
 
     const rng = createRng();
     const res = E.resolvePlayedHand(state, ids, rng);
-    if (!res.ok) {
+    if (res.blocked) {
       isScoring = false;
-      director.showBanner('플레이 불가', res.error === 'PSYCHIC_REQUIRE_5' ? '5장을 모두 선택해야 합니다' : '조건을 확인하세요', 'boss', 1000);
+      const reasonMsg = res.blockReason === 'psychic'
+        ? '5장을 모두 선택해야 합니다'
+        : res.blockReason === 'mouth'
+          ? '이번 라운드에 허용된 족보만 낼 수 있습니다'
+          : res.blockReason === 'eye'
+            ? '이미 낸 족보는 중복 플레이할 수 없습니다'
+            : '조건을 확인하세요';
+      director.showBanner('플레이 불가', reasonMsg, 'boss', 1100);
       playedRow.innerHTML = '';
       return;
     }
+
+    const handDef = E.HAND_MAP[res.handType] || (res.ev && E.HAND_MAP[res.ev.id]) || null;
+    const handLvl = (state.handLevels && res.handType && state.handLevels[res.handType]) || 1;
+    const baseChips = handDef ? (handDef.chips + (handLvl - 1) * (handDef.lChips || 10)) : 0;
+    const baseMult = handDef ? (handDef.mult + (handLvl - 1) * (handDef.lMult || 1)) : 1;
+    const handLabel = (res.ev && res.ev.name) || (handDef && handDef.name) || '핸드';
+    const handScore = typeof res.finalScore === 'number' ? res.finalScore : Math.floor((res.chips || 0) * (res.mult || 1));
 
     // Temporarily render remaining hand visually without selected cards
     state.hand = state.hand.filter(c => !ids.includes(c.id));
@@ -297,12 +311,12 @@
     renderHand();
 
     await director.playEvents({
-      events: res.events,
-      baseChips: res.baseChips,
-      baseMult: res.baseMult,
-      handName: res.handName || (E.HAND_MAP[res.handId] && E.HAND_MAP[res.handId].name) || "핸드",
+      events: res.events || [],
+      baseChips,
+      baseMult,
+      handName: `${handLabel} Lv.${handLvl}`,
       targetScore: state.targetScore - state.score,
-      totalScore: res.handScore,
+      totalScore: handScore,
       callbacks: {
         onUpdateCounter: popCounter,
         onFlash: (s) => swirl.triggerFlash(s),
@@ -312,7 +326,7 @@
 
     // Apply verified engine next state
     state = res.nextState;
-    state.bestHandScore = Math.max(state.bestHandScore || 0, res.handScore);
+    state.bestHandScore = Math.max(state.bestHandScore || 0, handScore);
     playedRow.innerHTML = '';
     isScoring = false;
 
@@ -321,7 +335,7 @@
     if (state.score >= state.targetScore) {
       window.AAAudio.blindClear();
       swirl.triggerFlash(0.36);
-      director.showBanner('블라인드 클리어!', `+${E.formatScore(res.handScore)}점`, 'gold', 1100);
+      director.showBanner('블라인드 클리어!', `+${E.formatScore(handScore)}점`, 'gold', 1100);
       setTimeout(() => openCashout(), 680);
     } else if (state.handsLeft <= 0) {
       phase = 'gameover';
