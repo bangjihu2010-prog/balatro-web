@@ -1881,6 +1881,7 @@
         if (s) firstRects.set(c.id, s.getBoundingClientRect());
       }
       sortCards(state.hand, state.sortMode);
+      saveGame();
       SoundFX.play('select');
       renderHand();
       for (const [id, first] of firstRects.entries()) {
@@ -1944,6 +1945,7 @@
     function isValidSave(s) {
       return Boolean(
         s && typeof s === 'object' &&
+        !s._gameOver &&
         typeof s.phase === 'string' &&
         typeof s.ante === 'number' &&
         Array.isArray(s.deck) && s.deck.length > 0 &&
@@ -1954,13 +1956,21 @@
     }
 
     function saveGame() {
-      try { if (state && isValidSave(state)) localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) {}
+      try { if (state && !state._gameOver && isValidSave(state)) localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) {}
     }
 
     function normalizeSavedState(s) {
       if (s.sortMode !== 'suit' && s.sortMode !== 'rank' && s.sortMode !== 'manual') s.sortMode = 'rank';
       if (typeof s.victoryShown !== 'boolean') s.victoryShown = false;
       if (!s.stats || typeof s.stats !== 'object') s.stats = { bestHand: 0, totalHands: 0, totalDiscards: 0 };
+      if (!Array.isArray(s.hand)) s.hand = [];
+      if (!Array.isArray(s.selectedIds)) s.selectedIds = [];
+      const handIdSet = new Set(s.hand.map(c => c && c.id));
+      s.selectedIds = s.selectedIds.filter(id => handIdSet.has(id));
+      if (!Array.isArray(s.drawPile)) s.drawPile = [];
+      if (!Array.isArray(s.playedHandsThisRound)) s.playedHandsThisRound = [];
+      if (s.phase === 'pack' && (!s.packState || !Array.isArray(s.packState.choices))) s.phase = 'shop';
+      if (!['select', 'play', 'cashout', 'shop', 'pack'].includes(s.phase)) s.phase = 'select';
       return s;
     }
 
@@ -2256,6 +2266,7 @@
       for (const el of cardDomMap.values()) el.classList.remove('selected');
       SoundFX.play('select');
       updateHandPreview();
+      saveGame();
     }
 
     function toggleCardSelect(cardId) {
@@ -2274,6 +2285,7 @@
       }
       SoundFX.play('select');
       updateHandPreview();
+      saveGame();
     }
 
     function updateHandPreview() {
@@ -3303,6 +3315,7 @@
     }
 
     function openGameOverModal() {
+      if (state) state._gameOver = true;
       try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
       openModal(`
         <div style="text-align:center;display:flex;flex-direction:column;gap:12px;">
@@ -3970,11 +3983,20 @@
         if (saved) {
           state = saved;
           selectedDeckId = saved.deckId || 'red';
+          document.getElementById('title-overlay').classList.remove('show');
           renderAll();
+          if (hasProgressRun(saved) || saved.phase !== 'select') {
+            showToast('이전 진행에서 이어서 시작합니다');
+          }
         } else {
           startNewRun('red', false);
+          openTitleOverlay();
         }
-        openTitleOverlay();
+        window.addEventListener('pagehide', () => saveGame());
+        window.addEventListener('beforeunload', () => saveGame());
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden') saveGame();
+        });
       } catch (err) {
         document.getElementById('error-text').textContent = String(err && err.message ? err.message : err);
         document.getElementById('error-overlay').classList.add('show');
