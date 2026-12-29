@@ -1,17 +1,13 @@
 /**
- * BALATRO-WEB 온라인 1v1 PvP 서버 권위 Cloud Functions (Stage 6, 7, 9)
- *
- * 중요:
- * - 실제 Firebase Cloud Functions 배포는 Blaze(종량제) 플랜 전환 후 사용자가 직접 승인/실행합니다.
- * - 모든 비즈니스 로직은 순수 핸들러(createHandlers(db, nowFn, randomSeedFn))로 분리되어 있어
- *   과금/배포 없이도 Node.js 인메모리 RTDB 목(mock)으로 100% 단위 테스트가 가능합니다.
+ * ROYAL FLUSH — Server-Authoritative 1v1 PvP Cloud Functions (v2, region asia-southeast1)
+ * Pure handler factory `createHandlers(db, options)` enables 100% unit testing without Blaze deployment.
  */
-'use strict';
+import {
+  advanceBlindPointer, applyAction, DATA, enterShop, newRun, openBoosterPack, PVP, startBlind
+} from './core/index.js';
 
-const engine = require('./game-engine');
-
-const DISCONNECT_TIMEOUT_MS = 90 * 1000;
-const MATCH_REGION = 'asia-southeast1';
+export const DISCONNECT_TIMEOUT_MS = 90 * 1000;
+export const MATCH_REGION = 'asia-southeast1';
 
 function makeRoomCode(seedInt) {
   const n = Math.abs(Math.floor(seedInt)) % 900000;
@@ -22,404 +18,272 @@ function makeMatchId(now, seedInt) {
   return `m_${now}_${Math.abs(Math.floor(seedInt)).toString(36).slice(0, 6)}`;
 }
 
-/**
- * Firebase RTDB 의존성을 주입받는 순수 핸들러 팩토리.
- * db 인터페이스: { get(path), set(path, val), update(path, patch), transaction(path, fn), serverTimestamp() }
- */
-function createHandlers(db, options = {}) {
+function summarizePublicPlayer(pState, uid, displayName, hp) {
+  return {
+    uid,
+    displayName: displayName || '플레이어',
+    hp,
+    maxHp: PVP.PVP_MAX_HP,
+    ante: pState.ante,
+    blindIndex: pState.blindIndex,
+    phase: pState.phase,
+    money: pState.money,
+    roundScore: pState.roundScore || 0,
+    target: pState.target || 300,
+    handsLeft: pState.handsLeft,
+    discardsLeft: pState.discardsLeft,
+    jokerCount: (pState.jokers || []).length,
+    jokerIds: (pState.jokers || []).map(j => j.id),
+    rerollTax: pState.flags?.pvpRerollTax || 0,
+    insuranceCharges: pState.flags?.pvpInsurance || 0,
+    pickedAugments: pState.flags?.pvpPickedAugments || [],
+    ready: pState.phase === 'pvpWaiting',
+    augmentPending: Boolean(pState.pvp?.augmentPending)
+  };
+}
+
+export function createHandlers(db, options = {}) {
   const nowFn = typeof options.nowFn === 'function' ? options.nowFn : () => Date.now();
   const seedFn = typeof options.seedFn === 'function'
     ? options.seedFn
-    : () => Math.floor(nowFn() ^ (process.hrtime ? Number(process.hrtime.bigint() & 0xffffffffn) : 1234567));
-
-  function sanitizePublicPlayer(pState, uid, displayName) {
-    return {
-      uid,
-      displayName: displayName || '플레이어',
-      hp: pState.hp,
-      maxHp: pState.maxHp,
-      ante: pState.ante,
-      blindIndex: pState.blindIndex,
-      money: pState.money,
-      roundScore: pState.roundScore || 0,
-      handsLeft: pState.handsLeft,
-      discardsLeft: pState.discardsLeft,
-      jokerCount: (pState.jokers || []).length,
-      jokerIds: (pState.jokers || []).map(j => j.id),
-      disabledJokerCount: (pState.disabledJokerUids || []).length,
-      rerollTax: pState.rerollTax || 0,
-      insuranceCharges: pState.insuranceCharges || 0,
-      pickedAugments: pState.pickedAugments || [],
-      ready: Boolean(pState.ready),
-      augmentPending: Boolean(pState.augmentPending)
-    };
-  }
-
-  function buildPrivatePayload(pState) {
-    return {
-      deckId: pState.deckId,
-      stake: pState.stake,
-      ante: pState.ante,
-      blindIndex: pState.blindIndex,
-      hp: pState.hp,
-      maxHp: pState.maxHp,
-      money: pState.money,
-      handSize: pState.handSize,
-      maxHands: pState.maxHands,
-      maxDiscards: pState.maxDiscards,
-      handsLeft: pState.handsLeft,
-      discardsLeft: pState.discardsLeft,
-      maxJokers: pState.maxJokers,
-      maxCons: pState.maxCons,
-      jokers: pState.jokers || [],
-      consumables: pState.consumables || [],
-      vouchers: pState.vouchers || [],
-      activeTags: pState.activeTags || [],
-      pendingPacks: pState.pendingPacks || [],
-      pickedAugments: pState.pickedAugments || [],
-      disabledJokerUids: pState.disabledJokerUids || [],
-      rerollTax: pState.rerollTax || 0,
-      blackMarketFreeJoker: Boolean(pState.blackMarketFreeJoker),
-      insuranceCharges: pState.insuranceCharges || 0,
-      handLevels: pState.handLevels || {},
-      hand: pState.hand || [],
-      deck: pState.deck || [],
-      discardPile: pState.discardPile || [],
-      shopStock: pState.shopStock || [],
-      roundScore: pState.roundScore || 0,
-      rerollsUsed: pState.rerollsUsed || 0,
-      sortMode: pState.sortMode || 'rank',
-      ready: Boolean(pState.ready),
-      augmentPending: Boolean(pState.augmentPending),
-      augmentChoices: pState.augmentChoices || [],
-      lastPlayedHandType: pState.lastPlayedHandType || null,
-      _uidSeq: pState._uidSeq || 1,
-      _rngStep: pState._rngStep || 0
-    };
-  }
-
-  function nextRng(pState, matchSeed, uid) {
-    pState._rngStep = (pState._rngStep || 0) + 1;
-    let hash = (matchSeed || 1) >>> 0;
-    const tag = `${uid}:${pState._rngStep}:${pState.ante}`;
-    for (let i = 0; i < tag.length; i++) {
-      hash = ((hash << 5) - hash + tag.charCodeAt(i)) >>> 0;
-    }
-    return engine.createSeededRng(hash || 1);
-  }
+    : () => Math.floor(nowFn() ^ Math.floor(Math.random() * 0x7fffffff));
 
   async function createRoomHandler(uid, payload = {}) {
     if (!uid) return { ok: false, error: 'UNAUTHENTICATED' };
     const now = nowFn();
-    const deckId = engine.DECK_MAP[payload.deckId] ? payload.deckId : 'red';
-    const stake = Math.max(1, Math.min(8, Number(payload.stake) || 1));
+    const deckId = DATA.DECK_MAP[payload.deckId] ? payload.deckId : 'red';
+    const stakeId = Math.max(1, Math.min(8, Number(payload.stakeId) || 1));
     const displayName = String(payload.displayName || '플레이어 1').slice(0, 24);
-    const seed = Math.abs(seedFn()) || 1;
-    let roomCode = makeRoomCode(seed);
+    const seedInt = Math.abs(seedFn()) || 1;
 
-    // Avoid collision
-    const existing = await db.get(`rooms/${roomCode}`);
-    if (existing && existing.status === 'waiting') {
-      roomCode = makeRoomCode(seed + 7919);
+    let roomCode = makeRoomCode(seedInt);
+    for (let i = 0; i < 8; i++) {
+      const existing = await db.get(`rooms/${roomCode}`);
+      if (!existing || existing.status === 'closed') break;
+      roomCode = makeRoomCode(seedInt + i * 7919);
     }
-
-    const matchId = makeMatchId(now, seed);
-    const p1State = engine.initPvpPlayerState(deckId, stake, seed);
 
     await db.set(`rooms/${roomCode}`, {
       roomCode,
-      matchId,
       hostUid: uid,
+      hostName: displayName,
+      deckId,
+      stakeId,
       status: 'waiting',
-      playerCount: 1,
-      players: { [uid]: { uid, displayName, joinedAt: db.serverTimestamp() } },
-      createdAt: db.serverTimestamp()
+      matchId: null,
+      createdAt: now
     });
 
-    await db.set(`matches/${matchId}/public`, {
-      matchId,
-      roomCode,
-      status: 'waiting',
-      ante: 1,
-      blindIndex: 0,
-      seed,
-      players: { [uid]: sanitizePublicPlayer(p1State, uid, displayName) },
-      playerOrder: [uid],
-      createdAt: db.serverTimestamp(),
-      updatedAt: db.serverTimestamp()
-    });
-
-    await db.set(`matches/${matchId}/private/${uid}`, buildPrivatePayload(p1State));
-    await db.set(`matches/${matchId}/presence/${uid}`, {
-      online: true,
-      connectedAt: db.serverTimestamp(),
-      lastSeen: db.serverTimestamp()
-    });
-
-    return { ok: true, roomCode, matchId, status: 'waiting', seed };
+    return { ok: true, roomCode, status: 'waiting' };
   }
 
   async function joinRoomHandler(uid, payload = {}) {
     if (!uid) return { ok: false, error: 'UNAUTHENTICATED' };
     const roomCode = String(payload.roomCode || '').trim();
     if (!/^\d{6}$/.test(roomCode)) return { ok: false, error: 'INVALID_ROOM_CODE' };
-    const displayName = String(payload.displayName || '플레이어 2').slice(0, 24);
-    const deckId = engine.DECK_MAP[payload.deckId] ? payload.deckId : 'red';
 
     const room = await db.get(`rooms/${roomCode}`);
     if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
-    if (room.players && room.players[uid]) {
-      return { ok: true, roomCode, matchId: room.matchId, status: room.status, rejoined: true };
-    }
-    if (room.status !== 'waiting' || (room.playerCount || 0) >= 2) {
-      return { ok: false, error: 'ROOM_FULL' };
-    }
+    if (room.status !== 'waiting') return { ok: false, error: 'ROOM_NOT_WAITING' };
+    if (room.hostUid === uid) return { ok: false, error: 'CANNOT_JOIN_OWN_ROOM' };
 
-    const matchId = room.matchId;
-    const pub = await db.get(`matches/${matchId}/public`);
-    if (!pub) return { ok: false, error: 'MATCH_NOT_FOUND' };
+    const now = nowFn();
+    const matchSeedInt = Math.abs(seedFn()) || 1;
+    const matchSeed = `PVP_${matchSeedInt}`;
+    const matchId = makeMatchId(now, matchSeedInt);
+    const guestDeck = DATA.DECK_MAP[payload.deckId] ? payload.deckId : 'red';
+    const guestName = String(payload.displayName || '플레이어 2').slice(0, 24);
 
-    const p2State = engine.initPvpPlayerState(deckId, 1, (pub.seed || 1) + 997);
-    const nextOrder = [...(pub.playerOrder || []), uid];
+    // Independent v9 PvP runs (per-player seeds for draws/shops, shared boss seed concept)
+    const hostState = newRun({
+      deckId: room.deckId, stakeId: room.stakeId, seed: `${matchSeed}_H`, mode: 'pvp',
+      pvp: { matchId, matchSeed, hp: PVP.PVP_MAX_HP, augmentPending: false, augmentChoices: [] }
+    });
+    const guestState = newRun({
+      deckId: guestDeck, stakeId: room.stakeId, seed: `${matchSeed}_G`, mode: 'pvp',
+      pvp: { matchId, matchSeed, hp: PVP.PVP_MAX_HP, augmentPending: false, augmentChoices: [] }
+    });
 
-    await db.update(`rooms/${roomCode}`, {
+    // Share identical boss sequence across both players' Ante 1..8
+    guestState.blinds[2].bossId = hostState.blinds[2].bossId;
+    guestState.blinds[2].name = hostState.blinds[2].name;
+
+    // Immediately start Small Blind for both players
+    startBlind(hostState);
+    startBlind(guestState);
+
+    const playerOrder = [room.hostUid, uid];
+    const pub = {
+      matchId,
+      roomCode,
       status: 'playing',
-      playerCount: nextOrder.length,
-      [`players/${uid}`]: { uid, displayName, joinedAt: db.serverTimestamp() }
-    });
+      ante: 1,
+      blindIndex: 0,
+      matchSeed,
+      playerOrder,
+      players: {
+        [room.hostUid]: summarizePublicPlayer(hostState, room.hostUid, room.hostName, PVP.PVP_MAX_HP),
+        [uid]: summarizePublicPlayer(guestState, uid, guestName, PVP.PVP_MAX_HP)
+      },
+      createdAt: now,
+      updatedAt: now
+    };
 
-    await db.update(`matches/${matchId}/public`, {
-      status: 'playing',
-      playerOrder: nextOrder,
-      [`players/${uid}`]: sanitizePublicPlayer(p2State, uid, displayName),
-      updatedAt: db.serverTimestamp()
-    });
+    await db.set(`matches/${matchId}/public`, pub);
+    await db.set(`matches/${matchId}/private/${room.hostUid}`, hostState);
+    await db.set(`matches/${matchId}/private/${uid}`, guestState);
+    await db.set(`matches/${matchId}/presence/${room.hostUid}`, { online: true, connectedAt: now, lastSeen: now });
+    await db.set(`matches/${matchId}/presence/${uid}`, { online: true, connectedAt: now, lastSeen: now });
+    await db.update(`rooms/${roomCode}`, { status: 'started', matchId });
 
-    await db.set(`matches/${matchId}/private/${uid}`, buildPrivatePayload(p2State));
-    await db.set(`matches/${matchId}/presence/${uid}`, {
-      online: true,
-      connectedAt: db.serverTimestamp(),
-      lastSeen: db.serverTimestamp()
-    });
-
-    return { ok: true, roomCode, matchId, status: 'playing', seed: pub.seed };
+    return { ok: true, matchId, publicState: pub, privateState: guestState };
   }
 
   async function resolveShowdownHandler(matchId) {
     const pub = await db.get(`matches/${matchId}/public`);
-    if (!pub || !Array.isArray(pub.playerOrder) || pub.playerOrder.length < 2) {
-      return { ok: false, error: 'PLAYERS_NOT_READY' };
-    }
+    if (!pub || pub.status !== 'playing') return { ok: false, error: 'MATCH_NOT_ACTIVE' };
     const [uidA, uidB] = pub.playerOrder;
     const privA = await db.get(`matches/${matchId}/private/${uidA}`);
     const privB = await db.get(`matches/${matchId}/private/${uidB}`);
-    if (!privA || !privB) return { ok: false, error: 'PLAYER_STATE_MISSING' };
 
-    const showdown = engine.resolveShowdownRound(privA, privB, pub.ante || 1);
-    privA.hp = showdown.nextHpA;
-    privB.hp = showdown.nextHpB;
-    privA.ready = false;
-    privB.ready = false;
-    privA.roundScore = 0;
-    privB.roundScore = 0;
-    privA.disabledJokerUids = [];
-    privB.disabledJokerUids = [];
+    const sd = PVP.resolveShowdown(
+      { uid: uidA, hp: privA.pvp.hp, roundScore: privA.roundScore, target: privA.target },
+      { uid: uidB, hp: privB.pvp.hp, roundScore: privB.roundScore, target: privB.target },
+      pub.ante,
+      pub.blindIndex
+    );
 
-    const rngA = nextRng(privA, pub.seed, uidA);
-    const rngB = nextRng(privB, pub.seed, uidB);
+    privA.pvp.hp = sd.hpAfter[uidA];
+    privB.pvp.hp = sd.hpAfter[uidB];
 
-    if (showdown.matchWinner) {
+    const sdRecord = { ...sd, resolvedAt: nowFn() };
+    await db.set(`matches/${matchId}/showdown`, sdRecord);
+
+    if (sd.matchOver) {
       pub.status = 'finished';
-      pub.winnerUid = showdown.matchWinner === 'A' ? uidA : (showdown.matchWinner === 'B' ? uidB : 'draw');
-      // Update server-only win/loss stats
-      if (showdown.matchWinner === 'A' || showdown.matchWinner === 'B') {
-        const winUid = showdown.matchWinner === 'A' ? uidA : uidB;
-        const loseUid = showdown.matchWinner === 'A' ? uidB : uidA;
-        await db.transaction(`users/${winUid}/wins`, cur => (Number(cur) || 0) + 1);
-        await db.transaction(`users/${loseUid}/losses`, cur => (Number(cur) || 0) + 1);
-      }
-    } else {
-      privA.ante = showdown.nextAnte;
-      privB.ante = showdown.nextAnte;
-      privA.handsLeft = privA.maxHands || 4;
-      privB.handsLeft = privB.maxHands || 4;
-      privA.discardsLeft = privA.maxDiscards || 3;
-      privB.discardsLeft = privB.maxDiscards || 3;
-      privA.shopStock = engine.rollShopStock(privA, rngA);
-      privB.shopStock = engine.rollShopStock(privB, rngB);
+      pub.winnerUid = sd.matchWinnerUid || null;
+      pub.endReason = sd.endReason;
+      pub.players[uidA] = summarizePublicPlayer(privA, uidA, pub.players[uidA].displayName, privA.pvp.hp);
+      pub.players[uidB] = summarizePublicPlayer(privB, uidB, pub.players[uidB].displayName, privB.pvp.hp);
+      pub.updatedAt = nowFn();
 
-      if (showdown.triggerAugment) {
-        privA.augmentPending = true;
-        privB.augmentPending = true;
-        privA.augmentChoices = engine.rollAugmentChoices(showdown.nextAnte, privA.pickedAugments, rngA);
-        privB.augmentChoices = engine.rollAugmentChoices(showdown.nextAnte, privB.pickedAugments, rngB);
+      await db.set(`matches/${matchId}/public`, pub);
+      await db.set(`matches/${matchId}/private/${uidA}`, privA);
+      await db.set(`matches/${matchId}/private/${uidB}`, privB);
+
+      if (sd.matchWinnerUid) {
+        const loserUid = sd.matchWinnerUid === uidA ? uidB : uidA;
+        await db.transaction(`users/${sd.matchWinnerUid}/wins`, cur => (Number(cur) || 0) + 1);
+        await db.transaction(`users/${loserUid}/losses`, cur => (Number(cur) || 0) + 1);
       }
+      return { ok: true, showdown: sdRecord, matchOver: true };
     }
 
-    const showdownRecord = Object.assign({}, showdown, {
-      uidA,
-      uidB,
-      resolvedAt: db.serverTimestamp()
-    });
+    // Advance both players into Shop, then next Blind (with Ante 2/4/6 Augment picks!)
+    const wasBoss = pub.blindIndex === 2;
+    const nextAnte = wasBoss ? pub.ante + 1 : pub.ante;
+    const nextBlindIdx = wasBoss ? 0 : pub.blindIndex + 1;
 
-    await db.set(`matches/${matchId}/showdown`, showdownRecord);
-    await db.set(`matches/${matchId}/private/${uidA}`, buildPrivatePayload(privA));
-    await db.set(`matches/${matchId}/private/${uidB}`, buildPrivatePayload(privB));
-    await db.update(`matches/${matchId}/public`, {
-      status: pub.status,
-      ante: showdown.nextAnte,
-      winnerUid: pub.winnerUid || null,
-      [`players/${uidA}`]: sanitizePublicPlayer(privA, uidA, pub.players[uidA]?.displayName),
-      [`players/${uidB}`]: sanitizePublicPlayer(privB, uidB, pub.players[uidB]?.displayName),
-      updatedAt: db.serverTimestamp()
-    });
+    for (const st of [privA, privB]) {
+      const cash = st.cashOut?.total || 0;
+      st.money += cash;
+      st.cashOut = null;
+      advanceBlindPointer(st);
+      if (wasBoss && PVP.AUGMENT_ANTES.includes(nextAnte)) {
+        st.pvp.augmentPending = true;
+        st.pvp.augmentChoices = PVP.rollAugmentChoices(nextAnte, st.flags.pvpPickedAugments, st);
+      }
+      // Enter shop automatically between blinds, or immediately start next blind
+      enterShop(st);
+    }
+    // Keep next boss identical
+    privB.blinds[2].bossId = privA.blinds[2].bossId;
+    privB.blinds[2].name = privA.blinds[2].name;
 
-    return { ok: true, showdown: showdownRecord };
+    pub.ante = nextAnte;
+    pub.blindIndex = nextBlindIdx;
+    pub.players[uidA] = summarizePublicPlayer(privA, uidA, pub.players[uidA].displayName, privA.pvp.hp);
+    pub.players[uidB] = summarizePublicPlayer(privB, uidB, pub.players[uidB].displayName, privB.pvp.hp);
+    pub.updatedAt = nowFn();
+
+    await db.set(`matches/${matchId}/public`, pub);
+    await db.set(`matches/${matchId}/private/${uidA}`, privA);
+    await db.set(`matches/${matchId}/private/${uidB}`, privB);
+
+    return { ok: true, showdown: sdRecord, matchOver: false };
   }
 
-  /**
-   * actionId 멱등성(idempotency) 보장 단일 액션 디스패처.
-   * 동일 actionId로 재전송 시 저장된 이전 결과를 그대로 반환하여 중복 보상/파괴를 원천 차단합니다.
-   */
   async function submitActionHandler(uid, payload = {}) {
     if (!uid) return { ok: false, error: 'UNAUTHENTICATED' };
-    const { matchId, actionId, type, data = {} } = payload;
-    if (!matchId || !actionId || !type) {
-      return { ok: false, error: 'MISSING_ACTION_FIELDS' };
-    }
+    const { matchId, actionId, action } = payload;
+    if (!matchId || !action || !action.type) return { ok: false, error: 'INVALID_PAYLOAD' };
 
-    const actionPath = `matches/${matchId}/actions/${uid}/${actionId}`;
-    const existingAction = await db.get(actionPath);
-    if (existingAction && existingAction.result) {
-      return Object.assign({}, existingAction.result, { duplicate: true });
+    if (actionId) {
+      const seen = await db.get(`matches/${matchId}/actions/${uid}/${actionId}`);
+      if (seen) return { ok: true, duplicate: true, ...seen };
     }
 
     const pub = await db.get(`matches/${matchId}/public`);
-    if (!pub) return { ok: false, error: 'MATCH_NOT_FOUND' };
-    if (!pub.players || !pub.players[uid]) return { ok: false, error: 'NOT_MATCH_PLAYER' };
-    if (pub.status !== 'playing') return { ok: false, error: 'MATCH_NOT_ACTIVE' };
+    if (!pub || pub.status !== 'playing') return { ok: false, error: 'MATCH_NOT_ACTIVE' };
+    if (!pub.players?.[uid]) return { ok: false, error: 'NOT_IN_MATCH' };
 
-    const opponentUid = (pub.playerOrder || []).find(id => id !== uid) || null;
-    let priv = await db.get(`matches/${matchId}/private/${uid}`);
-    if (!priv) return { ok: false, error: 'PLAYER_STATE_MISSING' };
+    const oppUid = pub.playerOrder.find(id => id !== uid);
+    let actorState = await db.get(`matches/${matchId}/private/${uid}`);
+    let oppState = await db.get(`matches/${matchId}/private/${oppUid}`);
+    let events = [];
 
-    const rng = nextRng(priv, pub.seed, uid);
-    let result = { ok: false, error: 'UNKNOWN_ACTION_TYPE' };
-    let oppUpdated = null;
+    if (action.type === 'pickAugment') {
+      if (!actorState.pvp?.augmentPending) return { ok: false, error: 'NO_AUGMENT_PENDING' };
+      if (!actorState.pvp.augmentChoices.includes(action.augmentId)) return { ok: false, error: 'INVALID_AUGMENT_CHOICE' };
+      const res = PVP.applyAugment(actorState, oppState, action.augmentId);
+      if (!res.ok) return { ok: false, error: res.error };
+      actorState = res.actor;
+      oppState = res.opponent;
+      actorState.pvp.augmentPending = false;
+      actorState.pvp.augmentChoices = [];
+      events = res.events;
 
-    if (type === 'submitHand') {
-      const cardIds = Array.isArray(data.cardUids) ? data.cardUids : (Array.isArray(data.cardIds) ? data.cardIds : []);
-      const res = engine.resolvePlayedHand(priv, cardIds, rng);
-      priv = res.nextState;
-      priv.roundScore = (priv.roundScore || 0) + (res.finalScore || 0);
-      engine.drawUpToHandSize(priv, rng);
-      result = {
-        ok: true,
-        type,
-        finalScore: res.finalScore,
-        roundScore: priv.roundScore,
-        handsLeft: priv.handsLeft,
-        events: res.events
-      };
-    } else if (type === 'discardHand') {
-      const res = engine.discardCards(priv, data.cardUids || [], rng);
-      priv = res.nextState;
-      result = { ok: res.ok, error: res.error, discardedCount: res.discardedCount, events: res.events };
-    } else if (type === 'shopAction') {
-      if (data.op === 'buy') {
-        const res = engine.buyShopItem(priv, Number(data.itemIndex), rng);
-        priv = res.nextState;
-        result = { ok: res.ok, error: res.error, cost: res.cost, usedBlackMarket: res.usedBlackMarket };
-      } else if (data.op === 'reroll') {
-        const cost = engine.getEffectiveRerollCost(priv);
-        if ((priv.money || 0) < cost) {
-          result = { ok: false, error: 'INSUFFICIENT_FUNDS', cost };
-        } else {
-          priv.money -= cost;
-          priv.rerollsUsed = (priv.rerollsUsed || 0) + 1;
-          priv.shopStock = engine.rollShopStock(priv, rng);
-          result = { ok: true, cost, rerollsUsed: priv.rerollsUsed };
-        }
-      } else if (data.op === 'sellJoker') {
-        const res = engine.sellJoker(priv, data.jokerUid);
-        priv = res.nextState;
-        result = { ok: res.ok, error: res.error, value: res.value };
-      } else if (data.op === 'sellConsumable') {
-        const res = engine.sellConsumable(priv, data.consUid);
-        priv = res.nextState;
-        result = { ok: res.ok, error: res.error, value: res.value };
-      }
-    } else if (type === 'buyVoucher') {
-      const res = engine.buyVoucher(priv, data.voucherId);
-      priv = res.nextState;
-      result = { ok: res.ok, error: res.error, voucherId: res.voucherId, cost: res.cost };
-    } else if (type === 'useConsumable') {
-      const res = engine.applyTarotOrSpectral(priv, data.kind, data.id, data.targetUids || [], rng);
-      priv = res.nextState;
-      result = { ok: res.ok, error: res.error, events: res.events };
-    } else if (type === 'openPack') {
-      const res = engine.openBoosterPack(priv, data.packId, rng);
-      priv = res.nextState;
-      result = { ok: res.ok, error: res.error, packState: res.packState };
-    } else if (type === 'pickAugment') {
-      if (!priv.augmentPending) {
-        result = { ok: false, error: 'NO_AUGMENT_PENDING' };
-      } else if (!opponentUid) {
-        result = { ok: false, error: 'NO_OPPONENT' };
-      } else if (Array.isArray(priv.augmentChoices) && priv.augmentChoices.length > 0 && !priv.augmentChoices.includes(data.augmentId)) {
-        result = { ok: false, error: 'AUGMENT_NOT_IN_CHOICES' };
+      await db.set(`matches/${matchId}/private/${oppUid}`, oppState);
+      pub.players[oppUid] = summarizePublicPlayer(oppState, oppUid, pub.players[oppUid].displayName, oppState.pvp.hp);
+    } else if (action.type === 'nextRound') {
+      if (actorState.pvp?.augmentPending) return { ok: false, error: 'AUGMENT_REQUIRED' };
+      if (actorState.phase === 'shop') {
+        actorState.phase = 'blindSelect';
+        startBlind(actorState, events);
       } else {
-        const oppPriv = await db.get(`matches/${matchId}/private/${opponentUid}`);
-        const res = engine.applyAugment(priv, oppPriv, data.augmentId, rng);
-        priv = res.actor;
-        priv.augmentPending = false;
-        priv.augmentChoices = [];
-        oppUpdated = res.opponent;
-        result = { ok: res.ok, error: res.error, blocked: res.blocked, events: res.events };
+        return { ok: false, error: 'BAD_PHASE' };
       }
-    } else if (type === 'readyShowdown') {
-      priv.ready = true;
-      result = { ok: true, ready: true };
+    } else {
+      const res = applyAction(actorState, action);
+      if (res.error) return { ok: false, error: res.error };
+      actorState = res.state;
+      events = res.events;
     }
 
-    await db.set(actionPath, {
-      actionId,
-      type,
-      result,
-      createdAt: db.serverTimestamp()
-    });
+    pub.players[uid] = summarizePublicPlayer(actorState, uid, pub.players[uid].displayName, actorState.pvp.hp);
+    pub.updatedAt = nowFn();
 
-    await db.set(`matches/${matchId}/private/${uid}`, buildPrivatePayload(priv));
-    const pubPatch = {
-      [`players/${uid}`]: sanitizePublicPlayer(priv, uid, pub.players[uid]?.displayName),
-      updatedAt: db.serverTimestamp()
-    };
+    await db.set(`matches/${matchId}/private/${uid}`, actorState);
+    await db.set(`matches/${matchId}/public`, pub);
 
-    if (oppUpdated && opponentUid) {
-      await db.set(`matches/${matchId}/private/${opponentUid}`, buildPrivatePayload(oppUpdated));
-      pubPatch[`players/${opponentUid}`] = sanitizePublicPlayer(oppUpdated, opponentUid, pub.players[opponentUid]?.displayName);
-    }
-    await db.update(`matches/${matchId}/public`, pubPatch);
-
-    // Check if both players are ready for showdown
-    if (type === 'readyShowdown' && opponentUid) {
-      const oppPriv = await db.get(`matches/${matchId}/private/${opponentUid}`);
-      if (oppPriv && oppPriv.ready) {
-        const sdRes = await resolveShowdownHandler(matchId);
-        result.showdownTriggered = true;
-        result.showdown = sdRes.showdown;
-      }
+    // Check if both players finished the current round -> auto-trigger showdown!
+    let showdown = null;
+    if (actorState.phase === 'pvpWaiting' && oppState.phase === 'pvpWaiting') {
+      const sdRes = await resolveShowdownHandler(matchId);
+      if (sdRes.ok) showdown = sdRes.showdown;
     }
 
+    const result = { ok: true, events, privateState: actorState, showdown };
+    if (actionId) {
+      await db.set(`matches/${matchId}/actions/${uid}/${actionId}`, { ok: true, ts: nowFn() });
+    }
     return result;
   }
 
   async function resumeMatchHandler(uid, matchId) {
-    if (!uid) return { ok: false, error: 'UNAUTHENTICATED' };
-    if (!matchId) return { ok: false, error: 'MISSING_MATCH_ID' };
+    if (!uid || !matchId) return { ok: false, error: 'INVALID_REQUEST' };
     const pub = await db.get(`matches/${matchId}/public`);
-    if (!pub) return { ok: false, error: 'MATCH_NOT_FOUND' };
-    if (!pub.players || !pub.players[uid]) return { ok: false, error: 'NOT_MATCH_PLAYER' };
+    if (!pub || !pub.players?.[uid]) return { ok: false, error: 'MATCH_NOT_FOUND' };
     const priv = await db.get(`matches/${matchId}/private/${uid}`);
     const showdown = await db.get(`matches/${matchId}/showdown`);
     const presence = await db.get(`matches/${matchId}/presence`);
@@ -456,7 +320,7 @@ function createHandlers(db, options = {}) {
       status: 'finished',
       winnerUid,
       endReason: 'disconnect_forfeit',
-      updatedAt: db.serverTimestamp()
+      updatedAt: now
     });
     if (winnerUid) {
       await db.transaction(`users/${winnerUid}/wins`, cur => (Number(cur) || 0) + 1);
@@ -475,48 +339,37 @@ function createHandlers(db, options = {}) {
   };
 }
 
-// Export pure handlers for Node.js unit testing without Firebase Admin runtime
-module.exports = {
-  DISCONNECT_TIMEOUT_MS,
-  MATCH_REGION,
-  createHandlers
-};
-
-// When running inside Firebase Cloud Functions runtime, register HTTPS callable functions
+// Register Firebase Cloud Functions v2 callables only inside Functions runtime
 if (process.env.FUNCTIONS_EMULATOR || process.env.K_SERVICE || process.env.FUNCTION_TARGET) {
-  const admin = require('firebase-admin');
-  const { onCall, HttpsError } = require('firebase-functions/v2/https');
+  const [{ default: admin }, { onCall, HttpsError }] = await Promise.all([
+    import('firebase-admin'),
+    import('firebase-functions/v2/https')
+  ]);
   if (!admin.apps.length) admin.initializeApp();
   const rawDb = admin.database();
   const dbAdapter = {
-    async get(path) {
-      const snap = await rawDb.ref(path).once('value');
-      return snap.val();
-    },
-    async set(path, val) {
-      await rawDb.ref(path).set(val);
-    },
-    async update(path, patch) {
-      await rawDb.ref(path).update(patch);
-    },
-    async transaction(path, fn) {
-      await rawDb.ref(path).transaction(fn);
-    },
-    serverTimestamp() {
-      return admin.database.ServerValue.TIMESTAMP;
-    }
+    async get(path) { return (await rawDb.ref(path).once('value')).val(); },
+    async set(path, val) { await rawDb.ref(path).set(val); },
+    async update(path, patch) { await rawDb.ref(path).update(patch); },
+    async transaction(path, fn) { await rawDb.ref(path).transaction(fn); },
+    serverTimestamp() { return admin.database.ServerValue.TIMESTAMP; }
   };
   const h = createHandlers(dbAdapter);
-
   const requireAuth = (req) => {
-    if (!req.auth || !req.auth.uid) {
-      throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
-    }
+    if (!req.auth?.uid) throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
     return req.auth.uid;
   };
-
-  exports.createRoom = onCall({ region: MATCH_REGION }, (req) => h.createRoomHandler(requireAuth(req), req.data || {}));
-  exports.joinRoom = onCall({ region: MATCH_REGION }, (req) => h.joinRoomHandler(requireAuth(req), req.data || {}));
-  exports.submitAction = onCall({ region: MATCH_REGION }, (req) => h.submitActionHandler(requireAuth(req), req.data || {}));
-  exports.resumeMatch = onCall({ region: MATCH_REGION }, (req) => h.resumeMatchHandler(requireAuth(req), req.data?.matchId));
+  globalThis.__rf_exports = {
+    createRoom: onCall({ region: MATCH_REGION }, (req) => h.createRoomHandler(requireAuth(req), req.data || {})),
+    joinRoom: onCall({ region: MATCH_REGION }, (req) => h.joinRoomHandler(requireAuth(req), req.data || {})),
+    submitAction: onCall({ region: MATCH_REGION }, (req) => h.submitActionHandler(requireAuth(req), req.data || {})),
+    resumeMatch: onCall({ region: MATCH_REGION }, (req) => h.resumeMatchHandler(requireAuth(req), req.data?.matchId)),
+    claimTimeout: onCall({ region: MATCH_REGION }, (req) => h.handleDisconnectTimeoutHandler(req.data?.matchId, req.data?.disconnectedUid))
+  };
 }
+
+export const createRoom = globalThis.__rf_exports?.createRoom;
+export const joinRoom = globalThis.__rf_exports?.joinRoom;
+export const submitAction = globalThis.__rf_exports?.submitAction;
+export const resumeMatch = globalThis.__rf_exports?.resumeMatch;
+export const claimTimeout = globalThis.__rf_exports?.claimTimeout;

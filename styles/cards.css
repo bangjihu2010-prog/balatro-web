@@ -1,0 +1,384 @@
+/* ROYAL FLUSH — Luxury Vintage Card Surfaces, Edition Shaders, Enhancements, Seals & Stickers */
+
+.card-wrap {
+  --mx: 50%;
+  --my: 50%;
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  --lift-y: 0px;
+  --idle-y: 0px;
+  --idle-rot: 0deg;
+  --fan-rot: 0deg;
+  --card-scale: 1;
+  position: relative;
+  width: 96px;
+  height: 136px;
+  flex: 0 0 auto;
+  perspective: 720px;
+  cursor: pointer;
+  will-change: transform;
+  transform: translate3d(0, calc(var(--lift-y) + var(--idle-y)), 0) rotate(calc(var(--fan-rot) + var(--idle-rot))) scale(var(--card-scale));
+  transition: transform 0.22s var(--ease-out-back), filter 0.18s ease, opacity 0.22s ease, z-index 0s;
+}
+
+/* Larger cards on wide desktops */
+@media (min-width: 1200px) {
+  .hand-row .card-wrap { width: 108px; height: 152px; }
+  .rack-cards .card-wrap { width: 92px; height: 130px; }
+  .play-cards-row .card-wrap { width: 112px; height: 158px; }
+}
+@media (min-width: 1560px) {
+  .hand-row .card-wrap { width: 122px; height: 172px; }
+  .rack-cards .card-wrap { width: 102px; height: 144px; }
+  .play-cards-row .card-wrap { width: 124px; height: 174px; }
+}
+@media (max-width: 1024px) {
+  .rack-cards .card-wrap { width: 68px; height: 96px; }
+  .hand-row .card-wrap { width: 78px; height: 110px; }
+  .play-cards-row .card-wrap { width: 82px; height: 116px; }
+}
+@media (max-width: 560px) {
+  .rack-cards .card-wrap { width: 58px; height: 82px; }
+  .hand-row .card-wrap { width: 66px; height: 93px; }
+  .play-cards-row .card-wrap { width: 68px; height: 96px; }
+}
+
+.card-wrap:hover {
+  z-index: 25;
+  --lift-y: -18px;
+  --card-scale: 1.07;
+}
+.card-wrap.selected {
+  z-index: 20;
+  --lift-y: -30px;
+}
+.card-wrap.selected .card-inner {
+  box-shadow:
+    0 0 0 2.5px #f7e7b4,
+    0 0 20px rgba(242, 193, 78, 0.55),
+    0 22px 30px rgba(0, 0, 0, 0.55);
+}
+.card-wrap.forced {
+  --lift-y: -26px;
+}
+.card-wrap.forced .card-inner {
+  box-shadow: 0 0 0 3px #00b4ff, 0 0 24px rgba(0, 180, 255, 0.72), var(--shadow-card);
+}
+.card-wrap.launched {
+  opacity: 0;
+  transform: translate3d(0, -90px, 0) scale(0.84) rotate(0deg);
+  pointer-events: none;
+}
+.card-wrap.play-enter {
+  animation: cardPlayEnter 0.28s var(--ease-out-back) both;
+}
+@keyframes cardPlayEnter {
+  from { opacity: 0; transform: translate3d(0, 64px, 0) scale(0.76) rotate(-6deg); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+}
+.card-wrap.dragging {
+  z-index: 60 !important;
+  transition: none !important;
+  opacity: 0.96;
+}
+.card-wrap.juice-pop {
+  animation: cardScorePop 0.34s var(--ease-out-back);
+}
+@keyframes cardScorePop {
+  0% { transform: translate3d(0, calc(var(--lift-y) + var(--idle-y)), 0) rotate(calc(var(--fan-rot) + var(--idle-rot))) scale(1); }
+  40% { transform: translate3d(0, calc(var(--lift-y) - 18px), 0) rotate(calc(var(--fan-rot) + 5deg)) scale(1.22); }
+  100% { transform: translate3d(0, calc(var(--lift-y) + var(--idle-y)), 0) rotate(calc(var(--fan-rot) + var(--idle-rot))) scale(1); }
+}
+
+.card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-card);
+  transform: rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+  transform-style: preserve-3d;
+  transition: box-shadow 0.2s ease;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  background: var(--ivory);
+  border: 1.5px solid rgba(201, 162, 74, 0.65);
+}
+
+.card-face-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+/* Specular pointer glare */
+.card-glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle 85px at var(--mx) var(--my), rgba(255, 255, 240, 0.45), transparent 72%);
+  transition: opacity 0.16s ease;
+  z-index: 6;
+}
+.card-wrap:hover .card-glare { opacity: 0.72; }
+
+/* ── Procedural Vintage Art Cards (Jokers without WebP, Tarots, Planets, Spectrals, Vouchers, Packs) ── */
+.card-art-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px;
+  background:
+    url("../assets/textures/paper-grain.png"),
+    linear-gradient(180deg, #2a1410, #160907);
+  background-blend-mode: overlay;
+  border: 3px solid var(--ivory);
+  box-shadow: inset 0 0 0 1.5px var(--brass-500);
+}
+.card-art-frame.full-bleed {
+  padding: 0;
+  border: 2px solid var(--ivory);
+}
+.card-art-frame.kind-tarot {
+  background: linear-gradient(165deg, #3c1e5e, #1a0c2c 65%, #12071e);
+  box-shadow: inset 0 0 0 2px #d8b4fe;
+}
+.card-art-frame.kind-planet {
+  background: radial-gradient(circle at 50% 42%, #195e75, #0a2434 64%, #050f18);
+  box-shadow: inset 0 0 0 2px #67d9e8;
+}
+.card-art-frame.kind-spectral {
+  background: radial-gradient(circle at 50% 38%, #28409e, #0e1742 65%, #070b21);
+  box-shadow: inset 0 0 0 2px #8fa6ff;
+}
+.card-art-frame.kind-voucher {
+  background: linear-gradient(165deg, #5d3d14, #2b1a07 72%, #190e03);
+  box-shadow: inset 0 0 0 2px #f6d57c;
+}
+.card-art-frame.kind-pack {
+  background: linear-gradient(180deg, #4b1d28, #240c14 55%, #14060b);
+  border-color: #f6e7c2;
+  border-style: solid;
+}
+.card-art-frame.pack-celestial { background: linear-gradient(180deg, #164f69, #092434 60%, #05131d); }
+.card-art-frame.pack-arcana { background: linear-gradient(180deg, #512178, #240c3c 60%, #12051f); }
+.card-art-frame.pack-standard { background: linear-gradient(180deg, #755b2a, #332610 60%, #1a1306); }
+.card-art-frame.pack-spectral { background: linear-gradient(180deg, #1f338a, #0c143c 60%, #06091e); }
+
+.proc-emblem {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.proc-emblem svg { width: 82%; height: 82%; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55)); }
+
+.proc-banner {
+  width: 100%;
+  padding: 2px 3px;
+  border-radius: 5px;
+  background: rgba(16, 8, 6, 0.86);
+  border: 1px solid rgba(201, 162, 74, 0.55);
+  color: var(--brass-100);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.joker-label-pill {
+  position: absolute;
+  bottom: 5px;
+  left: 4px;
+  right: 4px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: rgba(14, 7, 5, 0.86);
+  border: 1px solid rgba(242, 193, 78, 0.6);
+  color: var(--ivory);
+  font-size: 9px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 4;
+}
+.rarity-gem {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ivory);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  z-index: 5;
+}
+.rarity-gem.common { background: var(--rarity-common); }
+.rarity-gem.uncommon { background: var(--rarity-uncommon); }
+.rarity-gem.rare { background: var(--rarity-rare); }
+.rarity-gem.legendary {
+  background: linear-gradient(135deg, #c86bff, #f2c14e);
+  box-shadow: 0 0 8px rgba(200, 107, 255, 0.85);
+}
+
+/* ── Enhancements ────────────────────────────────────────────────────────── */
+.enh-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  z-index: 5;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+.card-inner.enh-bonus { box-shadow: inset 0 0 0 3px #1f8bff, var(--shadow-card); }
+.card-inner.enh-mult { box-shadow: inset 0 0 0 3px #ff3b47, var(--shadow-card); }
+.card-inner.enh-wild { box-shadow: inset 0 0 0 3px #c86bff, var(--shadow-card); }
+.card-inner.enh-glass {
+  background: linear-gradient(135deg, rgba(220, 244, 255, 0.92), rgba(165, 215, 245, 0.78));
+  opacity: 0.9;
+}
+.card-inner.enh-steel { filter: contrast(1.06) saturate(0.55); box-shadow: inset 0 0 0 3px #94a3b8, var(--shadow-card); }
+.card-inner.enh-gold { box-shadow: inset 0 0 0 3px #f2c14e, var(--shadow-card); }
+.card-inner.enh-lucky { box-shadow: inset 0 0 0 3px #34d399, var(--shadow-card); }
+.card-inner.enh-glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.5) 0%, transparent 38%, rgba(160, 230, 255, 0.25) 75%, transparent 100%);
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* ── Edition Shaders (pointer-reactive CSS) ──────────────────────────────── */
+.edition-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  border-radius: inherit;
+}
+.card-inner.ed-foil .edition-layer {
+  background: linear-gradient(115deg, transparent 15%, rgba(160, 215, 255, 0.45) 40%, rgba(255, 255, 255, 0.65) 50%, rgba(180, 225, 255, 0.35) 62%, transparent 85%);
+  mix-blend-mode: soft-light;
+}
+.card-inner.ed-holo .edition-layer {
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.08) 0 2px, transparent 2px 4px),
+    linear-gradient(128deg, rgba(255, 70, 140, 0.42), rgba(255, 225, 90, 0.35), rgba(80, 230, 200, 0.42), rgba(140, 100, 255, 0.45));
+  mix-blend-mode: color-dodge;
+}
+.card-inner.ed-polychrome .edition-layer {
+  background: conic-gradient(from 0deg at var(--mx) var(--my), #ff5964, #ffd166, #06d6a0, #118ab2, #b565f2, #ff5964);
+  opacity: 0.48;
+  mix-blend-mode: color-dodge;
+  animation: polySpin 5s linear infinite;
+}
+@keyframes polySpin {
+  from { filter: hue-rotate(0deg); }
+  to { filter: hue-rotate(360deg); }
+}
+.card-inner.ed-negative {
+  filter: invert(0.92) hue-rotate(180deg) saturate(1.25);
+  box-shadow: 0 0 0 2px #a78bfa, 0 0 18px rgba(139, 92, 246, 0.65), var(--shadow-card);
+}
+
+/* ── Wax Seal Badges ─────────────────────────────────────────────────────── */
+.seal-badge {
+  position: absolute;
+  bottom: 6px;
+  right: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid #fff3cf;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 900;
+  color: #fff;
+  z-index: 6;
+}
+.seal-gold { background: radial-gradient(circle at 35% 35%, #ffe694, #b37b12); color: #2b1804; }
+.seal-red { background: radial-gradient(circle at 35% 35%, #ff7a82, #a8101c); }
+.seal-blue { background: radial-gradient(circle at 35% 35%, #75beff, #1155b3); }
+.seal-purple { background: radial-gradient(circle at 35% 35%, #d69eff, #6d28a8); }
+
+/* ── Stake Stickers & Debuff/Disabled States ─────────────────────────────── */
+.sticker-strip {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 6;
+}
+.sticker-pill {
+  font-size: 8px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.sticker-eternal { background: #dc2626; }
+.sticker-perishable { background: #2563eb; }
+.sticker-rental { background: #ca8a04; }
+
+.card-wrap.debuffed .card-inner,
+.card-wrap.disabled .card-inner {
+  filter: grayscale(0.75) brightness(0.62);
+}
+.debuff-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 7;
+  pointer-events: none;
+}
+.debuff-overlay span {
+  font-size: 38px;
+  font-weight: 900;
+  color: #ff4552;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+  transform: rotate(-12deg);
+}
+
+/* 4-color high contrast suit corner dot when enabled */
+body.suits-4color .suit-dot { display: block; }
+.suit-dot {
+  display: none;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  z-index: 5;
+}
+.suit-dot.D { background: #1d63ed; }
+.suit-dot.C { background: #059669; }
+.suit-dot.H { background: #e11d48; }
+.suit-dot.S { background: #181c28; }
