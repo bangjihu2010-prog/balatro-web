@@ -90,9 +90,9 @@
     }
 
     const cc0Ext = (rank >= 11 && rank <= 13) ? 'webp' : 'svg';
-    const cc0Src = `./assets/cards/${suit}_${rank}.${cc0Ext}`;
+    const cc0Src = `./${suit}_${rank}.${cc0Ext}`;
     const HQ_RANK = { 2:'2', 3:'3', 4:'4', 5:'5', 6:'6', 7:'7', 8:'8', 9:'9', 10:'10', 11:'J', 12:'Q', 13:'K', 14:'A' };
-    const hqSrc = HQ_RANK[rank] ? `./assets/cards_hq/${HQ_RANK[rank]}${suit}.webp` : null;
+    const hqSrc = HQ_RANK[rank] ? `./${HQ_RANK[rank]}${suit}.webp` : null;
     const cardSrc = hqSrc || cc0Src;
     const isAltColor = (suit === 'C' && color !== '#181c28' && color !== '#0f172a') || (suit === 'D' && color !== '#e11d48' && color !== '#d92d20');
 
@@ -191,7 +191,7 @@
     if (isHqJoker) {
       return `
         <div class="joker-face has-hq-art rarity-${rarity} ${disabled ? 'is-disabled' : ''}">
-          <img class="joker-hq-img" src="./assets/cards_hq/joker.webp" alt="${def.name}" loading="eager" decoding="async" draggable="false">
+          <img class="joker-hq-img" src="./joker.webp" alt="${def.name}" loading="eager" decoding="async" draggable="false">
           <div class="joker-hq-overlay">
             <span class="joker-rar">${rarityLabel}</span>
             ${dynamicVal ? `<span class="joker-val">${dynamicVal}</span>` : ''}
@@ -293,14 +293,14 @@
   }
 
   function renderCardBack(cls = '') {
-    return `<div class="card-face card-back-face ${cls}"><img class="card-back-img" src="./assets/cards_hq/card_back.webp" alt="카드 뒷면" loading="eager" decoding="async" draggable="false"><div class="glare-layer" aria-hidden="true"></div></div>`;
+    return `<div class="card-face card-back-face ${cls}"><img class="card-back-img" src="./card_back.webp" alt="카드 뒷면" loading="eager" decoding="async" draggable="false"><div class="glare-layer" aria-hidden="true"></div></div>`;
   }
   const HQ_ASSETS = {
-    joker: './assets/cards_hq/joker.webp',
-    cardBack: './assets/cards_hq/card_back.webp',
-    AS: './assets/cards_hq/AS.webp',
-    KS: './assets/cards_hq/KS.webp',
-    QH: './assets/cards_hq/QH.webp'
+    joker: './joker.webp',
+    cardBack: './card_back.webp',
+    AS: './AS.webp',
+    KS: './KS.webp',
+    QH: './QH.webp'
   };
   global.AAAArt = { renderPlayingCardInner, renderJokerCardInner, renderConsumableInner, renderCardBack, packArtSvg, voucherArtSvg, suitSvg, HQ_ASSETS };
 })(window);

@@ -1,32 +1,32 @@
 /* Local SIL OFL 1.1 Vintage Casino Serif Fonts (100% Offline Bundled) */
 @font-face {
   font-family: "Cinzel";
-  src: url("../assets/fonts/cinzel-700.woff2") format("woff2");
+  src: url("./cinzel-700.woff2") format("woff2");
   font-weight: 700; font-style: normal; font-display: swap;
 }
 @font-face {
   font-family: "Cinzel";
-  src: url("../assets/fonts/cinzel-900.woff2") format("woff2");
+  src: url("./cinzel-900.woff2") format("woff2");
   font-weight: 900; font-style: normal; font-display: swap;
 }
 @font-face {
   font-family: "Playfair Display";
-  src: url("../assets/fonts/playfair-700.woff2") format("woff2");
+  src: url("./playfair-700.woff2") format("woff2");
   font-weight: 700; font-style: normal; font-display: swap;
 }
 @font-face {
   font-family: "Playfair Display";
-  src: url("../assets/fonts/playfair-900.woff2") format("woff2");
+  src: url("./playfair-900.woff2") format("woff2");
   font-weight: 900; font-style: normal; font-display: swap;
 }
 @font-face {
   font-family: "Gowun Batang";
-  src: url("../assets/fonts/gowun-batang-ko-700.woff2") format("woff2");
+  src: url("./gowun-batang-ko-700.woff2") format("woff2");
   font-weight: 700; font-style: normal; font-display: swap;
 }
 @font-face {
   font-family: "Noto Serif KR";
-  src: url("../assets/fonts/noto-serif-kr-ko-700.woff2") format("woff2");
+  src: url("./noto-serif-kr-ko-700.woff2") format("woff2");
   font-weight: 700 900; font-style: normal; font-display: swap;
 }
 
@@ -806,7 +806,7 @@ html, body {
 /* === ROUND 3: Physical Surface Depth, Arcade Typography, CC0 Cards & Impact Juice === */
 #felt-overlay {
   position: fixed; inset: 0; z-index: 1; pointer-events: none;
-  background-image: url("../assets/textures/felt-grain.png");
+  background-image: url("./felt-grain.png");
   background-repeat: repeat;
   background-size: 256px 256px;
   mix-blend-mode: soft-light;
@@ -912,7 +912,7 @@ html, body {
 }
 .paper-grain {
   position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
-  background-image: url("../assets/textures/paper-grain.png");
+  background-image: url("./paper-grain.png");
   background-repeat: repeat;
   background-size: 160px 160px;
   mix-blend-mode: multiply;
@@ -1219,7 +1219,7 @@ html, body {
   padding: 9px 12px 10px;
   background:
     radial-gradient(ellipse 85% 90% at 50% 0%, rgba(34, 110, 82, 0.52) 0%, rgba(7, 34, 24, 0.92) 72%),
-    url("../assets/textures/felt-grain.png");
+    url("./felt-grain.png");
   border: 3px solid #6e4a22;
   outline: 1.5px solid rgba(244, 198, 92, 0.55);
   outline-offset: -3px;
@@ -1232,7 +1232,7 @@ html, body {
   flex: 0 0 228px;
   background:
     radial-gradient(ellipse 85% 90% at 50% 0%, rgba(110, 32, 54, 0.56) 0%, rgba(36, 9, 18, 0.92) 72%),
-    url("../assets/textures/felt-grain.png");
+    url("./felt-grain.png");
 }
 .bar-head {
   align-items: center;
