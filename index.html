@@ -544,6 +544,7 @@
     .pop-badge.common { background: #2563eb; }
     .pop-badge.uncommon { background: #059669; }
     .pop-badge.rare { background: #dc2626; }
+    .pop-badge.legendary { background: linear-gradient(135deg, #7e22ce, #f59e0b); color: #fff; }
     .pop-badge.ed { background: #9333ea; }
     .pop-badge.pack { background: #d97706; }
     .pop-desc { font-size: 12.5px; color: #cbd5e1; line-height: 1.45; margin-bottom: 9px; }
@@ -1065,7 +1066,12 @@
       { id: 'gros_michel', name: '그로 미셸',     cost: 5, rarity: 'common',   desc: '+15 배수 (라운드 종료 시 1/6 확률 소멸)' },
       { id: 'cavendish',   name: '캐번디시',      cost: 4, rarity: 'common',   desc: '×3 배수 (라운드 종료 시 1/1000 확률 소멸)' },
       { id: 'blueprint',   name: '청사진',       cost: 10, rarity: 'rare',    desc: '바로 오른쪽 조커의 능력을 복제합니다' },
-      { id: 'brainstorm',  name: '브레인스토밍', cost: 10, rarity: 'rare',    desc: '가장 왼쪽 조커의 능력을 복제합니다' }
+      { id: 'brainstorm',      name: '브레인스토밍',   cost: 10, rarity: 'rare',      desc: '가장 왼쪽 조커의 능력을 복제합니다' },
+      { id: 'baron',           name: '배런',           cost: 8,  rarity: 'rare',      desc: '손에 든 K(킹) 카드당 ×1.5 배수' },
+      { id: 'idol',            name: '우상',           cost: 6,  rarity: 'uncommon',  desc: '매 라운드 덱의 특정 카드 1종 득점 시 ×2 배수' },
+      { id: 'sock_and_buskin', name: '삭 앤 버스킨',   cost: 6,  rarity: 'uncommon',  desc: '플레이한 페이스 카드(J·Q·K) 1회 재발동' },
+      { id: 'triboulet',       name: '트리불렛',       cost: 20, rarity: 'legendary', desc: '득점한 K·Q 카드당 ×2 배수 (영혼 획득 전용)' },
+      { id: 'perkeo',          name: '페르케오',       cost: 20, rarity: 'legendary', desc: '상점 종료 시 보유 소모품 1장 네거티브 복제 (영혼 획득 전용)' }
     ];
     const JOKER_MAP = Object.fromEntries(JOKER_DEFS.map(j => [j.id, j]));
 
@@ -1094,7 +1100,8 @@
       { id: 'aura',    name: '오라',   need: [1,1], desc: '선택한 카드 1장에 포일/홀로/폴리크롬 에디션 부여' },
       { id: 'dejavu',  name: '데자뷰', need: [1,1], desc: '선택한 카드 1장에 레드 봉인(효과 1회 재발동) 부여' },
       { id: 'talisman',name: '부적',   need: [1,1], desc: '선택한 카드 1장에 골드 봉인(득점 시 +$3) 부여' },
-      { id: 'wraith',  name: '환상',   need: [0,0], desc: '희귀 조커 1장 즉시 생성 (자금 $0이 됨)' }
+      { id: 'wraith',  name: '환상',   need: [0,0], desc: '희귀 조커 1장 즉시 생성 (자금 $0이 됨)' },
+      { id: 'soul',    name: '영혼',   need: [0,0], desc: '전설 조커 1장 즉시 생성 (트리불렛/페르케오)' }
     ];
     const SPECTRAL_MAP = Object.fromEntries(SPECTRAL_DEFS.map(s => [s.id, s]));
 
@@ -1105,7 +1112,8 @@
       { id: 'crystal_ball', name: '수정구',         cost: 10, desc: '소모품 슬롯 +1 (최대 3칸)' },
       { id: 'clearance',    name: '클리어런스 세일', cost: 10, desc: '상점 모든 항목 25% 할인' },
       { id: 'seed_money',   name: '종자돈',         cost: 10, desc: '라운드당 이자 상한 $5 → $10 ($50 기준)' },
-      { id: 'money_tree',   name: '돈나무',         cost: 10, req: 'seed_money', desc: '라운드당 이자 상한 $10 → $20 ($100 기준)' }
+      { id: 'money_tree',   name: '돈나무',         cost: 10, req: 'seed_money', desc: '라운드당 이자 상한 $10 → $20 ($100 기준)' },
+      { id: 'observatory',  name: '관측소',         cost: 10, req: 'crystal_ball', desc: '보유한 행성 카드와 같은 족보 플레이 시 각 ×1.5 배수' }
     ];
     const VOUCHER_MAP = Object.fromEntries(VOUCHER_DEFS.map(v => [v.id, v]));
 
@@ -1510,11 +1518,14 @@
             gros_michel:['#0369a1','#7dd3fc','#bae6fd'], cavendish:['#78350f','#fde047','#fef9c3'], steel_joker:['#334155','#94a3b8','#cbd5e1'],
             green:['#14532d','#4ade80','#dcfce7'], mime:['#1e293b','#64748b','#f1f5f9'],
             banner:['#7f1d1d','#f59e0b','#fef3c7'], mystic:['#1e1b4b','#818cf8','#312e81'],
-            scholar:['#312e81','#818cf8','#e0e7ff'], card_sharp:['#450a0a','#f43f5e','#1c1917']
+            scholar:['#312e81','#818cf8','#e0e7ff'], card_sharp:['#450a0a','#f43f5e','#1c1917'],
+            baron:['#450a0a','#f59e0b','#fef3c7'], idol:['#064e3b','#fbbf24','#ecfdf5'],
+            sock_and_buskin:['#1e293b','#f43f5e','#e2e8f0'], triboulet:['#3b0764','#facc15','#fef08a'],
+            perkeo:['#1e1b4b','#38bdf8','#f0f9ff']
           }[id] || ['#475569','#cbd5e1','#f8fafc'];
           this.drawFrame(ctx, w, h, bgPal[0], bgPal[1], bgPal[2]);
 
-          const isDark = ['onyx','bloodstone','constell','mystic','card_sharp'].includes(id);
+          const isDark = ['onyx','bloodstone','constell','mystic','card_sharp','triboulet','perkeo','sock_and_buskin'].includes(id);
           const lc = isDark ? '#cbd5e1' : '#64748b';
           'JOKER'.split('').forEach((ch, i) => { this.drawChar(ctx, ch, 5, 7 + i * 7, lc); this.drawChar(ctx, ch, w - 8, 42 + i * 7, lc); });
 
@@ -1566,6 +1577,45 @@
             ctx.fillStyle = '#fbbf24'; ctx.fillRect(42, 20, 2, 14); ctx.fillRect(41, 32, 4, 4);
             ctx.fillStyle = '#fef3c7'; ctx.fillRect(18, 28, 24, 34);
             ctx.fillStyle = '#4338ca'; this.drawRank5x7(ctx, 'A', 27, 40, '#4338ca');
+          } else if (id === 'baron') {
+            ctx.fillStyle = '#fde68a'; ctx.fillRect(19, 17, 22, 7); ctx.fillRect(19, 12, 4, 5); ctx.fillRect(28, 11, 4, 6); ctx.fillRect(37, 12, 4, 5);
+            ctx.fillStyle = '#dc2626'; ctx.fillRect(23, 19, 3, 3); ctx.fillRect(34, 19, 3, 3);
+            ctx.fillStyle = '#f8fafc'; ctx.fillRect(21, 24, 18, 18);
+            ctx.fillStyle = '#0f172a'; ctx.fillRect(24, 30, 3, 3); ctx.fillRect(32, 30, 4, 4);
+            ctx.fillStyle = '#f59e0b'; ctx.fillRect(31, 29, 6, 1); ctx.fillRect(31, 34, 6, 1); ctx.fillRect(31, 29, 1, 6); ctx.fillRect(36, 29, 1, 6);
+            ctx.fillStyle = '#991b1b'; ctx.fillRect(16, 42, 28, 22);
+            ctx.fillStyle = '#facc15'; ctx.fillRect(27, 44, 6, 16);
+            ctx.fillStyle = '#fef08a'; ctx.fillRect(28, 46, 4, 2); ctx.fillRect(28, 52, 4, 2);
+          } else if (id === 'idol') {
+            ctx.fillStyle = '#78350f'; ctx.fillRect(18, 14, 24, 48); ctx.fillRect(14, 22, 32, 28);
+            ctx.fillStyle = '#d97706'; ctx.fillRect(20, 16, 20, 44); ctx.fillRect(16, 24, 28, 24);
+            ctx.fillStyle = '#fde047'; ctx.fillRect(22, 18, 16, 8); ctx.fillRect(20, 40, 20, 12);
+            ctx.fillStyle = '#0f172a'; ctx.fillRect(22, 28, 6, 6); ctx.fillRect(32, 28, 6, 6);
+            ctx.fillStyle = '#34d399'; ctx.fillRect(23, 29, 4, 4); ctx.fillRect(33, 29, 4, 4);
+            ctx.fillStyle = '#92400e'; ctx.fillRect(24, 43, 12, 5);
+            ctx.fillStyle = '#fef08a'; ctx.fillRect(25, 44, 2, 3); ctx.fillRect(29, 44, 2, 3); ctx.fillRect(33, 44, 2, 3);
+          } else if (id === 'sock_and_buskin') {
+            ctx.fillStyle = '#fef3c7'; ctx.fillRect(15, 20, 16, 22); ctx.fillRect(17, 17, 12, 3);
+            ctx.fillStyle = '#0f172a'; ctx.fillRect(18, 26, 3, 3); ctx.fillRect(25, 26, 3, 3); ctx.fillRect(18, 34, 10, 2); ctx.fillRect(19, 36, 8, 2);
+            ctx.fillStyle = '#fecdd3'; ctx.fillRect(29, 34, 16, 22); ctx.fillRect(31, 31, 12, 3);
+            ctx.fillStyle = '#0f172a'; ctx.fillRect(32, 40, 3, 3); ctx.fillRect(39, 40, 3, 3); ctx.fillRect(32, 50, 10, 2); ctx.fillRect(34, 48, 6, 2);
+            ctx.fillStyle = '#e11d48'; ctx.fillRect(30, 32, 14, 2);
+          } else if (id === 'triboulet') {
+            ctx.fillStyle = '#7e22ce'; ctx.fillRect(14, 14, 14, 12); ctx.fillRect(32, 14, 14, 12);
+            ctx.fillStyle = '#facc15'; ctx.fillRect(12, 16, 4, 4); ctx.fillRect(44, 16, 4, 4); ctx.fillRect(24, 22, 12, 4);
+            ctx.fillStyle = '#fef9c3'; ctx.fillRect(20, 26, 20, 20);
+            ctx.fillStyle = '#4c1d95'; ctx.fillRect(24, 32, 3, 4); ctx.fillRect(33, 32, 3, 4);
+            ctx.fillStyle = '#dc2626'; ctx.fillRect(25, 40, 10, 3);
+            ctx.fillStyle = '#9333ea'; ctx.fillRect(16, 46, 14, 18); ctx.fillStyle = '#eab308'; ctx.fillRect(30, 46, 14, 18);
+            ctx.fillStyle = '#fef08a'; ctx.fillRect(27, 46, 6, 18);
+          } else if (id === 'perkeo') {
+            ctx.fillStyle = '#0284c7'; ctx.fillRect(18, 13, 24, 11); ctx.fillStyle = '#38bdf8'; ctx.fillRect(14, 20, 32, 4);
+            ctx.fillStyle = '#fde68a'; ctx.fillRect(21, 24, 18, 18);
+            ctx.fillStyle = '#0f172a'; ctx.fillRect(24, 30, 3, 3); ctx.fillRect(33, 30, 3, 3);
+            ctx.fillStyle = '#f43f5e'; ctx.fillRect(26, 36, 8, 2);
+            ctx.fillStyle = '#1e3a8a'; ctx.fillRect(16, 42, 28, 20);
+            ctx.fillStyle = '#cbd5e1'; ctx.fillRect(25, 44, 10, 14);
+            ctx.fillStyle = '#34d399'; ctx.fillRect(27, 48, 6, 8); ctx.fillStyle = '#a7f3d0'; ctx.fillRect(28, 49, 2, 5);
           } else if (id === 'card_sharp') {
             ctx.fillStyle = '#e11d48'; ctx.fillRect(14, 26, 20, 32);
             ctx.fillStyle = '#f8fafc'; ctx.fillRect(20, 22, 20, 32);
@@ -1686,6 +1736,11 @@
             } else if (id === 'talisman') {
               ctx.fillStyle = '#f59e0b'; ctx.fillRect(18,26,24,24); ctx.fillRect(22,22,16,32);
               ctx.fillStyle = '#fef08a'; ctx.fillRect(24,30,8,6);
+            } else if (id === 'soul') {
+              ctx.fillStyle = '#581c87'; ctx.fillRect(18, 22, 24, 36); ctx.fillRect(14, 28, 32, 24);
+              ctx.fillStyle = '#c084fc'; ctx.fillRect(20, 24, 20, 32);
+              ctx.fillStyle = '#fde047'; ctx.fillRect(25, 29, 10, 20); ctx.fillRect(22, 34, 16, 10);
+              ctx.fillStyle = '#fef9c3'; ctx.fillRect(28, 36, 4, 6);
             } else {
               // Hooded wraith
               ctx.fillStyle = '#cbd5e1'; ctx.fillRect(20,20,20,40); ctx.fillRect(16,28,28,28);
@@ -1967,6 +2022,7 @@
       if (s.sortMode !== 'suit' && s.sortMode !== 'rank' && s.sortMode !== 'manual') s.sortMode = 'rank';
       if (typeof s.victoryShown !== 'boolean') s.victoryShown = false;
       if (typeof s.grosExtinct !== 'boolean') s.grosExtinct = false;
+      if (!s.idolTarget || typeof s.idolTarget.rank !== 'number' || typeof s.idolTarget.suit !== 'string') s.idolTarget = { rank: 14, suit: 'S' };
       if (!s.stats || typeof s.stats !== 'object') s.stats = { bestHand: 0, totalHands: 0, totalDiscards: 0 };
       if (!Array.isArray(s.hand)) s.hand = [];
       if (!Array.isArray(s.selectedIds)) s.selectedIds = [];
@@ -2005,6 +2061,7 @@
     function getJokerBuyPrice(id, ed) { return applyDiscount(JOKER_MAP[id].cost + getEditionExtraCost(ed)); }
     function getJokerSellPrice(j) { return Math.max(1, Math.floor((JOKER_MAP[j.id].cost + getEditionExtraCost(j.edition)) / 2)); }
     function getEffectiveMaxJokers() { return state.maxJokers + state.jokers.filter(j => j.edition === 'neg').length; }
+    function getEffectiveMaxCons() { return state.maxCons + state.consumables.filter(c => c.edition === 'neg').length; }
 
     /* 청사진(Blueprint) + 브레인스토밍(Brainstorm) 전 단계 통합 리졸버 */
     function getEffectiveJokerTarget(index) {
@@ -2027,6 +2084,7 @@
       if (j.id === 'green') return `${d} (현재 +${j.val || 0}배수)`;
       if (j.id === 'constell') return `${d} (현재 ×${j.val || 1}배수)`;
       if (j.id === 'steel_joker') return `${d} (현재 ×${(1 + state.deck.filter(c => c.enh === 'steel').length * 0.2).toFixed(1)}배수)`;
+      if (j.id === 'idol') { const t = state.idolTarget || { rank: 14, suit: 'S' }; return `${d} (현재: ${SUIT_SYMBOL[t.suit]}${RANK_LABEL[t.rank]})`; }
       return d;
     }
 
@@ -2129,6 +2187,7 @@
         sortMode: 'rank',
         victoryShown: false,
         grosExtinct: false,
+        idolTarget: { rank: 14, suit: 'S' },
         stats: { bestHand: 0, totalHands: 0, totalDiscards: 0 },
         ante: 1,
         blindIndex: 0,
@@ -2267,6 +2326,9 @@
         state.jokers = shuffle(state.jokers).map(j => ({ ...j, faceDown: true }));
       }
       applyCrimsonHeart();
+      const idolPool = state.deck.filter(c => c.enh !== 'stone');
+      const idolPick = idolPool.length ? idolPool[Math.floor(Math.random() * idolPool.length)] : null;
+      state.idolTarget = idolPick ? { rank: idolPick.rank, suit: idolPick.suit } : { rank: 14, suit: 'S' };
 
       const drawn = [];
       for (let i = 0; i < state.handSize && state.drawPile.length > 0; i++) {
@@ -2365,7 +2427,7 @@
       state.stats.totalDiscards += 1;
 
       for (const dc of discCards) {
-        if (dc.seal === 'purple' && state.consumables.length < state.maxCons) {
+        if (dc.seal === 'purple' && state.consumables.length < getEffectiveMaxCons()) {
           const t = TAROT_DEFS[Math.floor(Math.random() * TAROT_DEFS.length)];
           state.consumables.push({ uid: nextUid('cs'), kind: 'tarot', id: t.id });
           showToast(`퍼플 봉인: [${t.name}] 생성!`);
@@ -2515,7 +2577,7 @@
           if (removed) hookDiscarded.push(removed);
         }
         for (const dc of hookDiscarded) {
-          if (dc.seal === 'purple' && state.consumables.length < state.maxCons) {
+          if (dc.seal === 'purple' && state.consumables.length < getEffectiveMaxCons()) {
             const t = TAROT_DEFS[Math.floor(Math.random() * TAROT_DEFS.length)];
             state.consumables.push({ uid: nextUid('cs'), kind: 'tarot', id: t.id });
             showToast(`갈고리 · 퍼플 봉인: [${t.name}] 생성!`);
@@ -2562,13 +2624,19 @@
         bumpCalc(chips, mult);
         await delay(220);
 
+        let sockCount = 0;
+        for (let ji = 0; ji < state.jokers.length; ji++) {
+          const eff = getEffectiveJokerTarget(ji);
+          if (eff && eff.id === 'sock_and_buskin') sockCount += 1;
+        }
         const brokenGlass = [];
         for (const c of played) {
           if (!scoringSet.has(c.id)) continue;
           const el = playedEls.get(c.id);
           if (isCardDebuffed(c)) { await delay(100); continue; }
 
-          const reps = c.seal === 'red' ? 2 : 1;
+          const isFace = c.enh !== 'stone' && c.rank >= 11 && c.rank <= 13;
+          const reps = 1 + (c.seal === 'red' ? 1 : 0) + (isFace ? sockCount : 0);
           for (let r = 0; r < reps; r++) {
             if (r > 0) { spawnFloat(el, '다시!', 'again'); await delay(100); }
             el.classList.add('scoring-hit');
@@ -2608,6 +2676,8 @@
               else if (target.id === 'scholar' && c.enh !== 'stone' && c.rank === 14) { chips += 20; mult += 4; spawnFloat(jEl, '+20/+4배', 'mult'); hit = true; }
               else if (target.id === 'even_steven' && c.enh !== 'stone' && c.rank <= 10 && c.rank % 2 === 0) { mult += 4; spawnFloat(jEl, '+4배', 'mult'); hit = true; }
               else if (target.id === 'odd_todd' && c.enh !== 'stone' && (c.rank === 14 || (c.rank <= 9 && c.rank % 2 === 1))) { chips += 31; spawnFloat(jEl, '+31', 'chips'); hit = true; }
+              else if (target.id === 'triboulet' && c.enh !== 'stone' && (c.rank === 12 || c.rank === 13)) { mult *= 2; spawnFloat(jEl, '×2', 'xmult'); hit = true; }
+              else if (target.id === 'idol' && c.enh !== 'stone' && state.idolTarget && c.rank === state.idolTarget.rank && c.suit === state.idolTarget.suit) { mult *= 2; spawnFloat(jEl, '×2', 'xmult'); hit = true; }
               if (hit) {
                 SoundFX.play('mult', step++);
                 if (jEl) { jEl.classList.remove('trigger-pop'); void jEl.offsetWidth; jEl.classList.add('trigger-pop'); }
@@ -2639,12 +2709,27 @@
           const eff = getEffectiveJokerTarget(ji);
           if (eff && eff.id === 'mime') mimeCount += 1;
         }
+        let baronCount = 0;
+        for (let ji = 0; ji < state.jokers.length; ji++) {
+          const eff = getEffectiveJokerTarget(ji);
+          if (eff && eff.id === 'baron') baronCount += 1;
+        }
         for (const hc of state.hand) {
-          if (isCardDebuffed(hc) || hc.enh !== 'steel') continue;
+          if (isCardDebuffed(hc)) continue;
+          const hasSteel = hc.enh === 'steel';
+          const isBaronK = hc.enh !== 'stone' && hc.rank === 13 && baronCount > 0;
+          if (!hasSteel && !isBaronK) continue;
           const hEl = cardDomMap.get(hc.id);
           const reps = 1 + mimeCount + (hc.seal === 'red' ? 1 : 0);
           for (let t = 0; t < reps; t++) {
-            mult *= 1.5; SoundFX.play('xmult', step++); if (hEl) spawnFloat(hEl, '×1.5', 'xmult'); bumpCalc(chips, mult, true); await delay(130);
+            if (hasSteel) {
+              mult *= 1.5; SoundFX.play('xmult', step++); if (hEl) spawnFloat(hEl, '×1.5', 'xmult'); bumpCalc(chips, mult, true); await delay(110);
+            }
+            if (isBaronK) {
+              for (let b = 0; b < baronCount; b++) {
+                mult *= 1.5; SoundFX.play('xmult', step++); if (hEl) spawnFloat(hEl, '배런 ×1.5', 'xmult'); bumpCalc(chips, mult, true); await delay(100);
+              }
+            }
           }
         }
 
@@ -2681,6 +2766,13 @@
           else if (rawJ.edition === 'holo') { mult += 10; SoundFX.play('mult', step++); spawnFloat(jEl, '+10배', 'mult'); bumpCalc(chips, mult); await delay(110); }
           else if (rawJ.edition === 'poly') { mult *= 1.5; SoundFX.play('xmult', step++); spawnFloat(jEl, '×1.5', 'xmult'); bumpCalc(chips, mult, true); await delay(110); }
         }
+        if (state.vouchers.includes('observatory')) {
+          for (const cc of state.consumables) {
+            if (cc.kind === 'planet' && cc.id === ev.id) {
+              mult *= 1.5; SoundFX.play('xmult', step++); bumpCalc(chips, mult, true); await delay(100);
+            }
+          }
+        }
       }
 
       const prevScore = state.score;
@@ -2700,6 +2792,9 @@
       if (state.handsLeft <= 0) { isAnimating = false; openGameOverModal(); return; }
 
       applyCrimsonHeart();
+      const idolPool = state.deck.filter(c => c.enh !== 'stone');
+      const idolPick = idolPool.length ? idolPool[Math.floor(Math.random() * idolPool.length)] : null;
+      state.idolTarget = idolPick ? { rank: idolPick.rank, suit: idolPick.suit } : { rank: 14, suit: 'S' };
       const firstRects = new Map();
       for (const c of state.hand) { const s = slotDomMap.get(c.id); if (s) firstRects.set(c.id, s.getBoundingClientRect()); }
 
@@ -2729,7 +2824,7 @@
       state.jokers.forEach(j => { j.faceDown = false; j.disabled = false; });
 
       for (const hc of state.hand) {
-        if (hc.seal === 'blue' && state.lastPlayedHandType && state.consumables.length < state.maxCons) {
+        if (hc.seal === 'blue' && state.lastPlayedHandType && state.consumables.length < getEffectiveMaxCons()) {
           state.consumables.push({ uid: nextUid('cs'), kind: 'planet', id: state.lastPlayedHandType });
           showToast(`블루 봉인: ${HAND_MAP[state.lastPlayedHandType].planet} 생성!`);
         }
@@ -2808,6 +2903,7 @@
         return rr < 0.70 ? 'common' : rr < 0.95 ? 'uncommon' : 'rare';
       })();
       const eligible = JOKER_DEFS.filter(j => {
+        if (j.rarity === 'legendary') return false;
         if (j.id === 'gros_michel' && state.grosExtinct) return false;
         if (j.id === 'cavendish' && !state.grosExtinct) return false;
         return true;
@@ -2818,6 +2914,14 @@
       if (!pool.length) pool = eligible.filter(j => !owned.has(j.id));
       if (!pool.length) pool = eligible;
       return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    function pickRandomLegendaryDef() {
+      const leg = JOKER_DEFS.filter(j => j.rarity === 'legendary');
+      const owned = new Set(state.jokers.map(j => j.id));
+      const pool = leg.filter(j => !owned.has(j.id));
+      const src = pool.length ? pool : leg;
+      return src[Math.floor(Math.random() * src.length)];
     }
 
     function rollSingleShopItem(free = false) {
@@ -2870,7 +2974,7 @@
         if (state.jokers.length >= limit) { showToast('조커 슬롯이 가득 찼습니다.'); return; }
         state.jokers.push({ uid: nextUid('j'), id: item.id, edition: item.edition, val: item.id === 'constell' ? 1 : 0, faceDown: false, disabled: false });
       } else {
-        if (state.consumables.length >= state.maxCons) { showToast('소모품 슬롯이 가득 찼습니다.'); return; }
+        if (state.consumables.length >= getEffectiveMaxCons()) { showToast('소모품 슬롯이 가득 찼습니다.'); return; }
         state.consumables.push({ uid: nextUid('cs'), kind: item.kind, id: item.id });
       }
       state.money -= item.cost; item.sold = true;
@@ -2919,10 +3023,10 @@
       const def = PACK_MAP[p.id];
       const choices = [];
       for (let i = 0; i < def.count; i++) {
-        if (def.id === 'arcana') choices.push({ kind: 'tarot', id: TAROT_DEFS[Math.floor(Math.random() * TAROT_DEFS.length)].id, picked: false });
+        if (def.id === 'arcana') { if (Math.random() < 0.05) choices.push({ kind: 'spectral', id: 'soul' }); else choices.push({ kind: 'tarot', id: TAROT_DEFS[Math.floor(Math.random() * TAROT_DEFS.length)].id }); }
         else if (def.id === 'celestial') { const u = getUnlockedHands(); choices.push({ kind: 'planet', id: u[Math.floor(Math.random() * u.length)].id, picked: false }); }
         else if (def.id === 'buffoon') choices.push({ kind: 'joker', id: pickRandomJokerDef().id, edition: rollJokerEdition(), picked: false });
-        else if (def.id === 'spectral') choices.push({ kind: 'spectral', id: SPECTRAL_DEFS[Math.floor(Math.random() * SPECTRAL_DEFS.length)].id, picked: false });
+        else if (def.id === 'spectral') { if (Math.random() < 0.05) choices.push({ kind: 'spectral', id: 'soul' }); else { const sp = SPECTRAL_DEFS.filter(s => s.id !== 'soul'); choices.push({ kind: 'spectral', id: sp[Math.floor(Math.random() * sp.length)].id }); } }
         else {
           const enhPool = ['bonus', 'mult', 'wild', 'glass', 'steel', 'stone', 'gold', 'lucky'];
           const sealPool = ['red', 'gold', 'blue', 'purple'];
@@ -2965,6 +3069,13 @@
 
     function leaveShopToSelect() {
       closePopover();
+      for (const j of state.jokers) {
+        if (j.id === 'perkeo' && state.consumables.length > 0) {
+          const src = state.consumables[Math.floor(Math.random() * state.consumables.length)];
+          state.consumables.push({ kind: src.kind, id: src.id, edition: 'neg' });
+          showToast('페르케오: 소모품 네거티브 복제!');
+        }
+      }
       state.blindIndex += 1;
       if (state.blindIndex > 2) { state.ante += 1; setupNewAnte(); }
       state.phase = 'select';
@@ -2992,6 +3103,11 @@
           state.jokers.push({ uid: nextUid('j'), id: j.id, edition: null, val: j.id === 'constell' ? 1 : 0, faceDown: false, disabled: false });
           state.money = 0;
           showToast(`환상: [${j.name}] 생성! (자금 $0)`);
+        } else if (id === 'soul') {
+          if (state.jokers.length >= getEffectiveMaxJokers()) { showToast('조커 슬롯이 가득 찼습니다.'); return false; }
+          const j = pickRandomLegendaryDef();
+          state.jokers.push({ uid: nextUid('j'), id: j.id, edition: null, val: 0, faceDown: false });
+          showToast(`영혼: 전설 조커 [${j.name}] 생성!`);
         }
         return true;
       }
@@ -3017,7 +3133,7 @@
       else if (id === 'temperance') { const add = Math.min(50, state.jokers.reduce((a, j) => a + getJokerSellPrice(j), 0)); state.money += add; showToast(`절제: +$${add}!`); }
       else if (id === 'fool') {
         if (!state.lastConsumableUsed || state.lastConsumableUsed.id === 'fool') { showToast('복사할 직전 소모품이 없습니다.'); return false; }
-        if (state.consumables.length >= state.maxCons) { showToast('소모품 슬롯이 가득 찼습니다.'); return false; }
+        if (state.consumables.length >= getEffectiveMaxCons()) { showToast('소모품 슬롯이 가득 찼습니다.'); return false; }
         state.consumables.push({ uid: nextUid('cs'), kind: state.lastConsumableUsed.kind, id: state.lastConsumableUsed.id });
         showToast('바보: 직전 소모품을 복사했습니다!');
         return true;
@@ -3660,6 +3776,7 @@
         if (!j.faceDown) {
           if (j.id === 'green' && j.val > 0) live = `+${j.val}`;
           else if (j.id === 'constell' && j.val > 1) live = `×${j.val}`;
+          else if (j.id === 'idol' && state.idolTarget) live = `${SUIT_SYMBOL[state.idolTarget.suit]}${RANK_LABEL[state.idolTarget.rank]}`;
         }
         const edTag = (!j.faceDown && j.edition) ? `<span class="item-ed-tag ${j.edition}">${j.edition === 'foil' ? '포일' : j.edition === 'holo' ? '홀로' : j.edition === 'poly' ? '폴리' : '네거'}</span>` : '';
         el.innerHTML = `<img src="${PixelArt.getJoker(j.id, j.faceDown)}" class="pixel-sprite card-img" alt="" />${live ? `<span class="item-live-tag font-num">${live}</span>` : ''}${edTag}<div class="item-card-name-bar">${j.faceDown ? '???' : def.name}</div>`;
@@ -3673,12 +3790,13 @@
       cTray.innerHTML = '';
       state.consumables.forEach((c, idx) => {
         const el = document.createElement('div');
-        el.className = 'item-card';
-        el.innerHTML = `<img src="${PixelArt.getConsumable(c.kind, c.id)}" class="pixel-sprite card-img" alt="" /><div class="item-card-name-bar">${c.kind === 'tarot' ? TAROT_MAP[c.id].name : HAND_MAP[c.id].planet}</div>`;
+        el.className = `item-card${c.edition === 'neg' ? ' ed-neg' : ''}`;
+        const cEdTag = c.edition === 'neg' ? '<span class="item-ed-tag neg">네거</span>' : '';
+        el.innerHTML = `<img src="${PixelArt.getConsumable(c.kind, c.id)}" class="pixel-sprite card-img" alt="" />${cEdTag}<div class="item-card-name-bar">${c.kind === 'tarot' ? TAROT_MAP[c.id].name : HAND_MAP[c.id].planet}</div>`;
         el.addEventListener('click', (e) => { e.stopPropagation(); openConsPopover(idx, el); });
         cTray.appendChild(el);
       });
-      document.getElementById('ui-cons-count').textContent = `${state.consumables.length}/${state.maxCons}`;
+      document.getElementById('ui-cons-count').textContent = `${state.consumables.length}/${getEffectiveMaxCons()}`;
     }
 
     function renderHand(enterIds = []) {
@@ -3880,7 +3998,7 @@
           cardEl.onclick = (e) => {
             e.stopPropagation();
             const badge = isJ ? (item.edition ? `조커 · ${item.edition.toUpperCase()}` : '조커') : (isT ? '타로 카드' : '행성 카드');
-            const consFull = !isJ && state.consumables.length >= state.maxCons;
+            const consFull = !isJ && state.consumables.length >= getEffectiveMaxCons();
             const jokerFull = isJ && state.jokers.length >= (getEffectiveMaxJokers() + (item.edition === 'neg' ? 1 : 0));
             const canBuyUse = canBuyAndUseShopItem(item);
             const secondAction = canBuyUse ? {
