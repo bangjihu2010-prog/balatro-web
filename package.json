@@ -1,0 +1,13 @@
+{
+  "name": "balatro-web-goat",
+  "version": "9.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ROYAL FLUSH — vintage luxury roguelike poker deck-builder (singleplayer + online 1v1 PvP). Static, no build step.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "serve": "python3 -m http.server 8080",
+    "sync-core": "node tools/sync-core.mjs",
+    "shots": "node tools/screenshot.mjs"
+  }
+}

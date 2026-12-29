@@ -1,13 +1,14 @@
 {
   "name": "balatro-web-pvp-functions",
-  "version": "1.0.0",
-  "description": "Server-authoritative Cloud Functions for BALATRO-WEB Online 1v1 PvP (requires Blaze plan to deploy)",
+  "version": "2.0.0",
+  "type": "module",
+  "description": "Server-authoritative Cloud Functions for ROYAL FLUSH Online 1v1 PvP (requires Blaze plan to deploy)",
   "main": "index.js",
   "engines": {
     "node": ">=18"
   },
   "scripts": {
-    "lint": "node --check index.js && node --check game-engine.js"
+    "lint": "node --check index.js"
   },
   "dependencies": {
     "firebase-admin": "^12.5.0",
