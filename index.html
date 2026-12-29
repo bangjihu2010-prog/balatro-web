@@ -696,6 +696,7 @@
       .mini-p-card { width: 44px; height: 61px; }
     }
   </style>
+  <link rel="stylesheet" href="./pvp/pvp.css" />
 </head>
 <body>
   <canvas id="bg-canvas"></canvas>
@@ -1933,6 +1934,7 @@
     /* =========================================================================
        5. 전역 상태, 표준 자동 정렬(sortCards), 저장 검증
     ========================================================================= */
+    window.GAME_MODE = window.GAME_MODE || 'single';
     let state = null;
     const STAKE_DEFS = [
       { id: 1, name: '화이트 스테이크', color: '#f8fafc', desc: '기본 난이도' },
@@ -2093,6 +2095,7 @@
     }
 
     function saveGame() {
+      if (window.GAME_MODE !== 'single') return;
       try { if (state && !state._gameOver && isValidSave(state)) localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) {}
     }
 
@@ -4360,10 +4363,10 @@
           startNewRun('red', false);
           openTitleOverlay();
         }
-        window.addEventListener('pagehide', () => saveGame());
-        window.addEventListener('beforeunload', () => saveGame());
+        window.addEventListener('pagehide', () => { if (window.GAME_MODE === 'single') saveGame(); });
+        window.addEventListener('beforeunload', () => { if (window.GAME_MODE === 'single') saveGame(); });
         document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'hidden') saveGame();
+          if (document.visibilityState === 'hidden' && window.GAME_MODE === 'single') saveGame();
         });
       } catch (err) {
         document.getElementById('error-text').textContent = String(err && err.message ? err.message : err);
@@ -4371,5 +4374,7 @@
       }
     };
   </script>
+  <script type="module" src="./pvp/pvp-client.js" defer></script>
+  <script src="./pvp/pvp-ui.js" defer></script>
 </body>
 </html>
