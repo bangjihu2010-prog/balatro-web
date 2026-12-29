@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   newRun, applyAction, previewHand, evaluateHand, getView,
   serializeRun, deserializeRun, calculateCashOut, DATA, PVP,
-  openBoosterPack, startBlind, enterShop
+  openBoosterPack, startBlind, enterShop, validateConsumableUse
 } from '../src/core/index.js';
 import { addJoker } from '../src/core/jokers.js';
 import { makeCard } from '../src/core/cards.js';
@@ -410,3 +410,36 @@ test('200-seed bot simulation runs cleanly with zero NaN, crashes, or stuck stat
     }
   }
 });
+
+test('Shop Buy & Use works for non-targeted Tarot and Spectral cards', () => {
+  const s = newRun({ seed: 'BUYUSE1' });
+  s.money = 30;
+  enterShop(s);
+
+  // Inject hermit (non-targeted tarot) and black_hole (non-targeted spectral)
+  s.shop.items = [
+    { uid: 'test_hermit', kind: 'tarot', id: 'hermit', price: 3, sold: false },
+    { uid: 'test_temperance', kind: 'tarot', id: 'temperance', price: 3, sold: false },
+    { uid: 'test_bh', kind: 'spectral', id: 'black_hole', price: 4, sold: false }
+  ];
+  addJoker(s, 'joker');
+  assert.equal(validateConsumableUse(s, 'tarot', 'hermit', []), null);
+  assert.equal(validateConsumableUse(s, 'tarot', 'temperance', []), null);
+  assert.equal(validateConsumableUse(s, 'spectral', 'black_hole', []), null);
+  assert.equal(validateConsumableUse(s, 'tarot', 'wheel_of_fortune', []), null);
+  assert.equal(validateConsumableUse(s, 'tarot', 'justice', []), 'INVALID_TARGETS');
+
+  const moneyBeforeHermit = s.money;
+  const hRes = applyAction(s, { type: 'buy', uid: 'test_hermit', use: true });
+  assert.equal(hRes.error, null);
+  assert.equal(hRes.state.consumables.length, 0);
+  // $30 + min(20, 30) - $3 = $47
+  assert.equal(hRes.state.money, moneyBeforeHermit + 20 - 3);
+
+  const lvBefore = hRes.state.handLevels.pair.level;
+  const bhRes = applyAction(hRes.state, { type: 'buy', uid: 'test_bh', use: true });
+  assert.equal(bhRes.error, null);
+  assert.equal(bhRes.state.handLevels.pair.level, lvBefore + 1);
+  assert.equal(bhRes.state.consumables.length, 0);
+});
+

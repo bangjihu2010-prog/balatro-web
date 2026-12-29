@@ -10,6 +10,54 @@ import { openBoosterPack } from './packs.js';
 
 export const AUGMENT_ANTES = [2, 4, 6];
 export const PVP_MAX_HP = 100;
+export const RAISE_COST = 3;
+export const RAISE_POT_BONUS = 5;
+export const RAISE_MULTS = [1, 1.5, 2];
+
+export function createRoundStakes() {
+  return { level: 0, mult: 1, pot: 0, raisedBy: [] };
+}
+
+export const HEX_DEFS = [
+  {
+    id: 'phantom_tax',
+    name: '유령 팁',
+    cost: 5,
+    icon: '👻',
+    target: 'opponent',
+    color: '#818cf8',
+    desc: '상대의 다음 라운드 첫 핸드 {C:chips}칩 -20%{/}'
+  },
+  {
+    id: 'flipped_draw',
+    name: '암흑 딜링',
+    cost: 5,
+    icon: '🌑',
+    target: 'opponent',
+    color: '#64748b',
+    desc: '상대의 다음 라운드 첫 손패 카드 {C:attention}2장 뒤집힘{/}'
+  },
+  {
+    id: 'lead_weight',
+    name: '납 추',
+    cost: 6,
+    icon: '⚓',
+    target: 'opponent',
+    color: '#f97316',
+    desc: '상대의 다음 라운드 {C:mult}버리기 -1회{/} (최소 1회)'
+  },
+  {
+    id: 'gold_bounty',
+    name: '현상금 지명',
+    cost: 4,
+    icon: '👑',
+    target: 'self',
+    color: '#f2c14e',
+    desc: '다음 쇼다운 승리 시 추가 상금 {C:money}+$10{/} 획득'
+  }
+];
+
+export const HEX_MAP = Object.fromEntries(HEX_DEFS.map(h => [h.id, h]));
 
 export const AUGMENT_DEFS = [
   {
@@ -89,6 +137,90 @@ function ensurePvpFlags(state) {
   if (typeof state.flags.pvpInsurance !== 'number') state.flags.pvpInsurance = 0;
   if (typeof state.flags.pvpFreeJoker !== 'boolean') state.flags.pvpFreeJoker = false;
   if (!Array.isArray(state.flags.pvpPendingPacks)) state.flags.pvpPendingPacks = [];
+  if (!Array.isArray(state.flags.pvpIncomingHexes)) state.flags.pvpIncomingHexes = [];
+  if (!Array.isArray(state.flags.pvpActiveHexes)) state.flags.pvpActiveHexes = [];
+  if (typeof state.flags.pvpPhantomTaxActive !== 'boolean') state.flags.pvpPhantomTaxActive = false;
+  if (typeof state.flags.pvpHexSentThisShop !== 'boolean') state.flags.pvpHexSentThisShop = false;
+  if (typeof state.flags.pvpSelfBounty !== 'boolean') state.flags.pvpSelfBounty = false;
+}
+
+/**
+ * High-Roller Raise: spend $3 during playing phase to escalate showdown damage mult and pot bonus.
+ */
+export function applyRaise(actorInput, roundStakesInput, actorUid) {
+  const actor = structuredClone(actorInput);
+  const stakes = structuredClone(roundStakesInput || createRoundStakes());
+  if (!Array.isArray(stakes.raisedBy)) stakes.raisedBy = [];
+  if (actor.phase !== 'playing') {
+    return { ok: false, error: 'BAD_PHASE', actor, roundStakes: stakes, events: [] };
+  }
+  if (stakes.raisedBy.includes(actorUid)) {
+    return { ok: false, error: 'ALREADY_RAISED', actor, roundStakes: stakes, events: [] };
+  }
+  if ((stakes.level || 0) >= 2) {
+    return { ok: false, error: 'MAX_RAISE_REACHED', actor, roundStakes: stakes, events: [] };
+  }
+  if ((actor.money || 0) < RAISE_COST) {
+    return { ok: false, error: 'NOT_ENOUGH_MONEY', actor, roundStakes: stakes, events: [] };
+  }
+
+  actor.money -= RAISE_COST;
+  stakes.level = Math.min(2, (stakes.level || 0) + 1);
+  stakes.mult = RAISE_MULTS[stakes.level];
+  stakes.pot = (stakes.pot || 0) + RAISE_POT_BONUS;
+  stakes.raisedBy.push(actorUid);
+
+  const events = [
+    { t: 'money', amount: -RAISE_COST, total: actor.money, src: { kind: 'pvp', id: 'raise' } },
+    { t: 'message', text: `하이 롤러 레이즈! 판돈 ×${stakes.mult} (+$${stakes.pot})`, tone: 'info' }
+  ];
+  return { ok: true, actor, roundStakes: stakes, events };
+}
+
+/**
+ * Tactical Hexes (1 per shop visit): sabotage opponent's next blind or arm self bounty.
+ */
+export function applyBuyHex(actorInput, opponentInput, hexId) {
+  const actor = structuredClone(actorInput);
+  const opponent = structuredClone(opponentInput);
+  ensurePvpFlags(actor);
+  ensurePvpFlags(opponent);
+
+  if (actor.phase !== 'shop') {
+    return { ok: false, error: 'BAD_PHASE', actor, opponent, events: [] };
+  }
+  if (actor.pvp?.augmentPending) {
+    return { ok: false, error: 'AUGMENT_REQUIRED', actor, opponent, events: [] };
+  }
+  if (actor.flags.pvpHexSentThisShop) {
+    return { ok: false, error: 'HEX_ALREADY_SENT', actor, opponent, events: [] };
+  }
+  const def = HEX_MAP[hexId];
+  if (!def) {
+    return { ok: false, error: 'INVALID_HEX', actor, opponent, events: [] };
+  }
+  if ((actor.money || 0) < def.cost) {
+    return { ok: false, error: 'NOT_ENOUGH_MONEY', actor, opponent, events: [] };
+  }
+
+  actor.money -= def.cost;
+  actor.flags.pvpHexSentThisShop = true;
+
+  if (hexId === 'gold_bounty') {
+    actor.flags.pvpSelfBounty = true;
+  } else if (!opponent.flags.pvpIncomingHexes.includes(hexId)) {
+    opponent.flags.pvpIncomingHexes.push(hexId);
+  }
+
+  const events = [
+    { t: 'money', amount: -def.cost, total: actor.money, src: { kind: 'pvp_hex', id: hexId } },
+    {
+      t: 'message',
+      text: hexId === 'gold_bounty' ? '현상금 지명 발동! 다음 승리 시 +$10!' : `전술 방해 [${def.name}] 전송 완료!`,
+      tone: 'info'
+    }
+  ];
+  return { ok: true, actor, opponent, hexId, events };
 }
 
 /**
@@ -179,12 +311,13 @@ export function applyAugment(actorInput, opponentInput, augmentId) {
  * Compares two players' final round scores and calculates HP damage.
  * playerA / playerB: { uid, hp, roundScore, target }
  */
-export function resolveShowdown(playerA, playerB, ante = 1, blindIndex = 0) {
+export function resolveShowdown(playerA, playerB, ante = 1, blindIndex = 0, opts = {}) {
   const scoreA = Math.max(0, Number(playerA.roundScore) || 0);
   const scoreB = Math.max(0, Number(playerB.roundScore) || 0);
   const hpA = typeof playerA.hp === 'number' ? playerA.hp : PVP_MAX_HP;
   const hpB = typeof playerB.hp === 'number' ? playerB.hp : PVP_MAX_HP;
   const blindType = blindIndex === 2 ? 'boss' : blindIndex === 1 ? 'big' : 'small';
+  const stakesMult = Math.max(1, Number(opts?.stakesMult) || 1);
 
   const base = blindType === 'boss'
     ? (10 + 4 * ante)
@@ -196,6 +329,7 @@ export function resolveShowdown(playerA, playerB, ante = 1, blindIndex = 0) {
   let loserUid = null;
   let damage = 0;
   let missedTarget = false;
+  let ratioMult = 1;
   let newHpA = hpA;
   let newHpB = hpB;
 
@@ -207,9 +341,9 @@ export function resolveShowdown(playerA, playerB, ante = 1, blindIndex = 0) {
     roundWinnerUid = aWon ? playerA.uid : playerB.uid;
     loserUid = loser.uid;
 
-    const ratioMult = Math.min(2.5, Math.max(1, 1 + Math.log10(winScore / loseScore)));
+    ratioMult = Math.min(2.5, Math.max(1, 1 + Math.log10(winScore / loseScore)));
     missedTarget = typeof loser.target === 'number' && loser.target > 0 && (aWon ? scoreB : scoreA) < loser.target;
-    damage = Math.max(1, Math.round(base * ratioMult * (missedTarget ? 1.25 : 1)));
+    damage = Math.max(1, Math.round(base * ratioMult * (missedTarget ? 1.25 : 1) * stakesMult));
 
     if (aWon) newHpB = Math.max(0, hpB - damage);
     else newHpA = Math.max(0, hpA - damage);
@@ -248,6 +382,9 @@ export function resolveShowdown(playerA, playerB, ante = 1, blindIndex = 0) {
     roundWinnerUid,
     loserUid,
     damage,
+    base,
+    ratioMult,
+    stakesMult,
     missedTarget,
     hpBefore: { [playerA.uid]: hpA, [playerB.uid]: hpB },
     hpAfter: { [playerA.uid]: newHpA, [playerB.uid]: newHpB },

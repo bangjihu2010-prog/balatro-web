@@ -34,9 +34,20 @@ function summarizePublicPlayer(pState, uid, displayName, hp) {
     discardsLeft: pState.discardsLeft,
     jokerCount: (pState.jokers || []).length,
     jokerIds: (pState.jokers || []).map(j => j.id),
+    jokers: (pState.jokers || []).map(j => ({
+      id: j.id,
+      uid: j.uid,
+      edition: j.edition || null,
+      disabled: Boolean(j.disabled)
+    })),
     rerollTax: pState.flags?.pvpRerollTax || 0,
     insuranceCharges: pState.flags?.pvpInsurance || 0,
     pickedAugments: pState.flags?.pvpPickedAugments || [],
+    incomingHexes: pState.flags?.pvpIncomingHexes || [],
+    activeHexes: pState.flags?.pvpActiveHexes || [],
+    selfBounty: Boolean(pState.flags?.pvpSelfBounty),
+    hexSentThisShop: Boolean(pState.flags?.pvpHexSentThisShop),
+    freeJoker: Boolean(pState.flags?.pvpFreeJoker),
     ready: pState.phase === 'pvpWaiting',
     augmentPending: Boolean(pState.pvp?.augmentPending)
   };
@@ -120,6 +131,7 @@ export function createHandlers(db, options = {}) {
       ante: 1,
       blindIndex: 0,
       matchSeed,
+      roundStakes: PVP.createRoundStakes(),
       playerOrder,
       players: {
         [room.hostUid]: summarizePublicPlayer(hostState, room.hostUid, room.hostName, PVP.PVP_MAX_HP),
@@ -146,23 +158,52 @@ export function createHandlers(db, options = {}) {
     const privA = await db.get(`matches/${matchId}/private/${uidA}`);
     const privB = await db.get(`matches/${matchId}/private/${uidB}`);
 
+    const stakes = pub.roundStakes || PVP.createRoundStakes();
     const sd = PVP.resolveShowdown(
       { uid: uidA, hp: privA.pvp.hp, roundScore: privA.roundScore, target: privA.target },
       { uid: uidB, hp: privB.pvp.hp, roundScore: privB.roundScore, target: privB.target },
       pub.ante,
-      pub.blindIndex
+      pub.blindIndex,
+      { stakesMult: stakes.mult }
     );
 
     privA.pvp.hp = sd.hpAfter[uidA];
     privB.pvp.hp = sd.hpAfter[uidB];
 
-    const sdRecord = { ...sd, resolvedAt: nowFn() };
+    // Award showdown pot and self bounty to round winner
+    let potAwarded = 0;
+    let bountyAwarded = 0;
+    if (sd.roundWinnerUid) {
+      const winPriv = sd.roundWinnerUid === uidA ? privA : privB;
+      if (stakes.pot > 0) {
+        winPriv.money = (winPriv.money || 0) + stakes.pot;
+        potAwarded = stakes.pot;
+      }
+      if (winPriv.flags?.pvpSelfBounty) {
+        winPriv.money = (winPriv.money || 0) + 10;
+        bountyAwarded = 10;
+      }
+    }
+    for (const st of [privA, privB]) {
+      if (!st.flags) st.flags = {};
+      st.flags.pvpSelfBounty = false;
+      st.flags.pvpHexSentThisShop = false;
+    }
+
+    const sdRecord = {
+      ...sd,
+      potAwarded,
+      bountyAwarded,
+      roundStakes: stakes,
+      resolvedAt: nowFn()
+    };
     await db.set(`matches/${matchId}/showdown`, sdRecord);
 
     if (sd.matchOver) {
       pub.status = 'finished';
       pub.winnerUid = sd.matchWinnerUid || null;
       pub.endReason = sd.endReason;
+      pub.roundStakes = PVP.createRoundStakes();
       pub.players[uidA] = summarizePublicPlayer(privA, uidA, pub.players[uidA].displayName, privA.pvp.hp);
       pub.players[uidB] = summarizePublicPlayer(privB, uidB, pub.players[uidB].displayName, privB.pvp.hp);
       pub.updatedAt = nowFn();
@@ -193,7 +234,6 @@ export function createHandlers(db, options = {}) {
         st.pvp.augmentPending = true;
         st.pvp.augmentChoices = PVP.rollAugmentChoices(nextAnte, st.flags.pvpPickedAugments, st);
       }
-      // Enter shop automatically between blinds, or immediately start next blind
       enterShop(st);
     }
     // Keep next boss identical
@@ -202,6 +242,7 @@ export function createHandlers(db, options = {}) {
 
     pub.ante = nextAnte;
     pub.blindIndex = nextBlindIdx;
+    pub.roundStakes = PVP.createRoundStakes();
     pub.players[uidA] = summarizePublicPlayer(privA, uidA, pub.players[uidA].displayName, privA.pvp.hp);
     pub.players[uidB] = summarizePublicPlayer(privB, uidB, pub.players[uidB].displayName, privB.pvp.hp);
     pub.updatedAt = nowFn();
@@ -223,7 +264,7 @@ export function createHandlers(db, options = {}) {
       if (seen) return { ok: true, duplicate: true, ...seen };
     }
 
-    const pub = await db.get(`matches/${matchId}/public`);
+    let pub = await db.get(`matches/${matchId}/public`);
     if (!pub || pub.status !== 'playing') return { ok: false, error: 'MATCH_NOT_ACTIVE' };
     if (!pub.players?.[uid]) return { ok: false, error: 'NOT_IN_MATCH' };
 
@@ -241,6 +282,21 @@ export function createHandlers(db, options = {}) {
       oppState = res.opponent;
       actorState.pvp.augmentPending = false;
       actorState.pvp.augmentChoices = [];
+      events = res.events;
+
+      await db.set(`matches/${matchId}/private/${oppUid}`, oppState);
+      pub.players[oppUid] = summarizePublicPlayer(oppState, oppUid, pub.players[oppUid].displayName, oppState.pvp.hp);
+    } else if (action.type === 'pvpRaise') {
+      const res = PVP.applyRaise(actorState, pub.roundStakes || PVP.createRoundStakes(), uid);
+      if (!res.ok) return { ok: false, error: res.error };
+      actorState = res.actor;
+      pub.roundStakes = res.roundStakes;
+      events = res.events;
+    } else if (action.type === 'buyHex') {
+      const res = PVP.applyBuyHex(actorState, oppState, action.hexId);
+      if (!res.ok) return { ok: false, error: res.error };
+      actorState = res.actor;
+      oppState = res.opponent;
       events = res.events;
 
       await db.set(`matches/${matchId}/private/${oppUid}`, oppState);
@@ -266,14 +322,23 @@ export function createHandlers(db, options = {}) {
     await db.set(`matches/${matchId}/private/${uid}`, actorState);
     await db.set(`matches/${matchId}/public`, pub);
 
-    // Check if both players finished the current round -> auto-trigger showdown!
+    // Check if both players finished the exact same round -> auto-trigger showdown!
     let showdown = null;
-    if (actorState.phase === 'pvpWaiting' && oppState.phase === 'pvpWaiting') {
+    if (
+      actorState.phase === 'pvpWaiting' &&
+      oppState.phase === 'pvpWaiting' &&
+      actorState.ante === oppState.ante &&
+      actorState.blindIndex === oppState.blindIndex
+    ) {
       const sdRes = await resolveShowdownHandler(matchId);
-      if (sdRes.ok) showdown = sdRes.showdown;
+      if (sdRes.ok) {
+        showdown = sdRes.showdown;
+        actorState = await db.get(`matches/${matchId}/private/${uid}`);
+        pub = await db.get(`matches/${matchId}/public`);
+      }
     }
 
-    const result = { ok: true, events, privateState: actorState, showdown };
+    const result = { ok: true, events, privateState: actorState, publicState: pub, showdown };
     if (actionId) {
       await db.set(`matches/${matchId}/actions/${uid}/${actionId}`, { ok: true, ts: nowFn() });
     }

@@ -1,16 +1,16 @@
 /**
- * ROYAL FLUSH — Independent Lazy-Loaded Firebase 1v1 PvP Client + Local AI Sparring Engine
+ * ROYAL FLUSH — Independent Lazy-Loaded Firebase 1v1 PvP Client + Smart AI Sparring Engine
  *
  * Isolation guarantee:
  *   - Uses ONLY `localStorage['balatro_goat_pvp_session']`
  *   - NEVER reads, writes, or deletes singleplayer `balatro_goat_v9_save` or legacy `balatro_web_v8_save`.
- *   - Lazily imports Firebase v10.14.1 modular SDK only when the user opens PvP online mode.
- *   - If Cloud Functions are not yet deployed (Spark plan), offers an immediate 1v1 AI Sparring Duel
- *     using the EXACT same server-authoritative `core` + `PVP.resolveShowdown` + 7-Augment rules!
+ *   - Lazily imports Firebase v10.14.1 modular SDK only when opening PvP.
+ *   - Supports both real-time online RTDB matches (via Cloud Functions + emulator `?pvpEmulator=1`)
+ *     and a full-featured 1v1 AI Duel using the exact same rules, shop, jokers, raises, hexes & augments.
  */
 import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
 import {
-  advanceBlindPointer, applyAction, constants, enterShop, newRun, PVP, startBlind
+  advanceBlindPointer, applyAction, constants, DATA, enterShop, newRun, previewHand, PVP, startBlind
 } from '../core/index.js';
 
 const FIREBASE_SDK_VERSION = '10.14.1';
@@ -18,6 +18,16 @@ const SDK_BASE = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;
 const FUNCTIONS_REGION = 'asia-southeast1';
 const PVP_SESSION_KEY = constants.PVP_SESSION_KEY; // 'balatro_goat_pvp_session'
 const HEARTBEAT_MS = 15000;
+
+let actionSeq = 0;
+
+function isEmulatorMode() {
+  try {
+    return typeof location !== 'undefined' && new URLSearchParams(location.search).get('pvpEmulator') === '1';
+  } catch {
+    return false;
+  }
+}
 
 export const pvpClient = {
   status: 'idle', // idle | connecting | ready | not_deployed | error
@@ -30,7 +40,8 @@ export const pvpClient = {
   functions: null,
   sdk: null,
   heartbeatTimer: null,
-  matchUnsub: null,
+  matchUnsubs: [],
+  roomUnsub: null,
 
   loadSession() {
     try {
@@ -70,6 +81,14 @@ export const pvpClient = {
       this.db = dbSdk.getDatabase(this.app);
       this.functions = fnSdk.getFunctions(this.app, FUNCTIONS_REGION);
 
+      if (isEmulatorMode()) {
+        try {
+          authSdk.connectAuthEmulator(this.auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+          dbSdk.connectDatabaseEmulator(this.db, '127.0.0.1', 9000);
+          fnSdk.connectFunctionsEmulator(this.functions, '127.0.0.1', 5001);
+        } catch {}
+      }
+
       if (!this.auth.currentUser) {
         const cred = await authSdk.signInAnonymously(this.auth);
         this.uid = cred.user.uid;
@@ -102,12 +121,70 @@ export const pvpClient = {
       return res.data;
     } catch (err) {
       const msg = String(err?.message || err);
-      if (msg.includes('not-found') || msg.includes('404') || msg.includes('CORS') || msg.includes('internal')) {
+      if (msg.includes('not-found') || msg.includes('404') || msg.includes('CORS') || msg.includes('internal') || msg.includes('Failed to fetch')) {
         this.status = 'not_deployed';
         return { ok: false, error: 'FUNCTIONS_NOT_DEPLOYED' };
       }
       return { ok: false, error: msg };
     }
+  },
+
+  watchRoom(roomCode, cb) {
+    this.unwatchRoom();
+    if (!this.db || !this.sdk || !roomCode) return () => {};
+    const { ref, onValue } = this.sdk.dbSdk;
+    this.roomUnsub = onValue(ref(this.db, `rooms/${roomCode}`), (snap) => {
+      cb(snap.val());
+    });
+    return () => this.unwatchRoom();
+  },
+
+  unwatchRoom() {
+    if (typeof this.roomUnsub === 'function') {
+      try { this.roomUnsub(); } catch {}
+    }
+    this.roomUnsub = null;
+  },
+
+  subscribeMatch(matchId, { onPublic, onPrivate, onShowdown, onPresence } = {}) {
+    this.unsubscribeMatch();
+    if (!this.db || !this.sdk || !this.uid || !matchId) return () => {};
+    const { ref, onValue } = this.sdk.dbSdk;
+    const unsubs = [];
+
+    if (onPublic) {
+      unsubs.push(onValue(ref(this.db, `matches/${matchId}/public`), s => onPublic(s.val())));
+    }
+    if (onPrivate) {
+      unsubs.push(onValue(ref(this.db, `matches/${matchId}/private/${this.uid}`), s => onPrivate(s.val())));
+    }
+    if (onShowdown) {
+      unsubs.push(onValue(ref(this.db, `matches/${matchId}/showdown`), s => onShowdown(s.val())));
+    }
+    if (onPresence) {
+      unsubs.push(onValue(ref(this.db, `matches/${matchId}/presence`), s => onPresence(s.val() || {})));
+    }
+
+    this.matchUnsubs = unsubs;
+    this.startPresence(matchId);
+    return () => this.unsubscribeMatch();
+  },
+
+  unsubscribeMatch() {
+    for (const u of this.matchUnsubs) {
+      try { if (typeof u === 'function') u(); } catch {}
+    }
+    this.matchUnsubs = [];
+    this.stopPresence();
+  },
+
+  submitOnlineAction(matchId, action) {
+    const actionId = `a_${Date.now()}_${++actionSeq}`;
+    return this.callFn('submitAction', { matchId, actionId, action });
+  },
+
+  claimTimeout(matchId, disconnectedUid) {
+    return this.callFn('claimTimeout', { matchId, disconnectedUid });
   },
 
   startPresence(matchId) {
@@ -128,13 +205,67 @@ export const pvpClient = {
   }
 };
 
-/**
- * Local 1v1 AI Sparring Session — executes the exact same independent deck/HP/showdown/Ante 2-4-6 Augment rules.
- */
-export function createSparringMatch({ playerDeck = 'red', playerName = '도전자', stakeId = 1 } = {}) {
+/* ─────────────────────────────────────────────────────────────────────────── */
+/* Full-Featured Local 1v1 AI Duel Engine (Exact Shared Rules)                 */
+/* ─────────────────────────────────────────────────────────────────────────── */
+
+export function summarizeLocalPlayer(state, displayName, uid) {
+  return {
+    uid,
+    displayName,
+    hp: state.pvp?.hp ?? PVP.PVP_MAX_HP,
+    maxHp: PVP.PVP_MAX_HP,
+    ante: state.ante,
+    blindIndex: state.blindIndex,
+    phase: state.phase,
+    money: state.money,
+    roundScore: state.roundScore || 0,
+    target: state.target || 300,
+    handsLeft: state.handsLeft,
+    discardsLeft: state.discardsLeft,
+    jokerCount: (state.jokers || []).length,
+    jokerIds: (state.jokers || []).map(j => j.id),
+    jokers: (state.jokers || []).map(j => ({
+      id: j.id,
+      uid: j.uid,
+      edition: j.edition || null,
+      disabled: Boolean(j.disabled)
+    })),
+    rerollTax: state.flags?.pvpRerollTax || 0,
+    insuranceCharges: state.flags?.pvpInsurance || 0,
+    pickedAugments: state.flags?.pvpPickedAugments || [],
+    incomingHexes: state.flags?.pvpIncomingHexes || [],
+    activeHexes: state.flags?.pvpActiveHexes || [],
+    selfBounty: Boolean(state.flags?.pvpSelfBounty),
+    hexSentThisShop: Boolean(state.flags?.pvpHexSentThisShop),
+    freeJoker: Boolean(state.flags?.pvpFreeJoker),
+    ready: state.phase === 'pvpWaiting',
+    augmentPending: Boolean(state.pvp?.augmentPending)
+  };
+}
+
+export function createSparringMatch({
+  playerDeck = 'red',
+  playerName = '도전자',
+  stakeId = 1,
+  difficulty = 'dealer'
+} = {}) {
   const seed = `SPAR_${Date.now()}`;
-  const me = newRun({ deckId: playerDeck, stakeId, seed: `${seed}_ME`, mode: 'pvp', pvp: { hp: 100, augmentPending: false, augmentChoices: [] } });
-  const bot = newRun({ deckId: 'blue', stakeId, seed: `${seed}_BOT`, mode: 'pvp', pvp: { hp: 100, augmentPending: false, augmentChoices: [] } });
+  const botDeck = difficulty === 'highroller' ? 'yellow' : 'blue';
+  const me = newRun({
+    deckId: DATA.DECK_MAP[playerDeck] ? playerDeck : 'red',
+    stakeId,
+    seed: `${seed}_ME`,
+    mode: 'pvp',
+    pvp: { hp: PVP.PVP_MAX_HP, augmentPending: false, augmentChoices: [] }
+  });
+  const bot = newRun({
+    deckId: botDeck,
+    stakeId,
+    seed: `${seed}_BOT`,
+    mode: 'pvp',
+    pvp: { hp: PVP.PVP_MAX_HP, augmentPending: false, augmentChoices: [] }
+  });
   bot.blinds[2].bossId = me.blinds[2].bossId;
   bot.blinds[2].name = me.blinds[2].name;
   startBlind(me);
@@ -142,49 +273,241 @@ export function createSparringMatch({ playerDeck = 'red', playerName = '도전�
 
   return {
     mode: 'sparring',
-    playerName,
-    botName: '카지노 AI 딜러',
+    difficulty: difficulty === 'highroller' ? 'highroller' : 'dealer',
+    playerName: playerName || '도전자',
+    botName: difficulty === 'highroller' ? '하이롤러 PRO' : '카지노 AI 딜러',
     me,
     bot,
+    roundStakes: PVP.createRoundStakes(),
     lastShowdown: null,
+    botLogs: [],
     finished: false,
     winner: null
   };
 }
 
-export function playBotTurn(session) {
-  const b = session.bot;
-  while (b.phase === 'playing' && b.handsLeft > 0) {
-    const ids = b.hand.slice(0, Math.min(5, b.hand.length));
-    const res = applyAction(b, { type: 'play', cardIds: ids });
-    if (res.error) break;
-    session.bot = res.state;
-    if (session.bot.phase === 'pvpWaiting') break;
+function findBestPlayCandidate(state) {
+  const hand = state.hand || [];
+  if (hand.length === 0) return { cardIds: [], score: 0, handId: 'high_card', scoringIds: [] };
+
+  let best = null;
+  const consider = (ids) => {
+    if (ids.length === 0 || ids.length > 5) return;
+    const pv = previewHand(state, ids);
+    const est = pv.bossBlocked ? 0 : (pv.chips * pv.mult + ids.length * 4);
+    if (!best || est > best.score) {
+      best = { cardIds: ids, score: est, handId: pv.handId, scoringIds: pv.scoringIds || [] };
+    }
+  };
+
+  // All 5-card subsets C(n,5) — fast even for n=10 (max 252)
+  const n = hand.length;
+  if (n >= 5) {
+    for (let a = 0; a < n - 4; a++) {
+      for (let b = a + 1; b < n - 3; b++) {
+        for (let c = b + 1; c < n - 2; c++) {
+          for (let d = c + 1; d < n - 1; d++) {
+            for (let e = d + 1; e < n; e++) {
+              consider([hand[a], hand[b], hand[c], hand[d], hand[e]]);
+            }
+          }
+        }
+      }
+    }
+  } else {
+    consider(hand.slice(0, Math.min(5, n)));
   }
+
+  // Fallback check on 1-4 cards if best is blocked by boss or forced card missing
+  const forced = state.bossState?.forcedCardId;
+  if (forced && hand.includes(forced) && (!best || !best.cardIds.includes(forced))) {
+    const rest = hand.filter(id => id !== forced).slice(0, 4);
+    consider([forced, ...rest]);
+    best = {
+      cardIds: [forced, ...rest],
+      score: 1,
+      handId: 'high_card',
+      scoringIds: [forced]
+    };
+  }
+
+  // Trim pure junk if hand is smaller than 5
+  if (best && !best.cardIds.length) {
+    best = { cardIds: [hand[0]], score: 1, handId: 'high_card', scoringIds: [hand[0]] };
+  }
+  return best;
+}
+
+export function playBotTurn(session) {
+  const isPro = session.difficulty === 'highroller';
+  if (session.bot.phase !== 'playing') return;
+
+  // Strategic discards while hand is weak
+  let safety = 0;
+  while (session.bot.phase === 'playing' && session.bot.discardsLeft > 0 && safety++ < 4) {
+    const cand = findBestPlayCandidate(session.bot);
+    const weakHand = cand.handId === 'high_card' || (isPro && cand.handId === 'pair' && session.bot.target >= 450);
+    if (!weakHand) break;
+    const keep = new Set(cand.scoringIds);
+    const toDrop = session.bot.hand
+      .filter(cid => !keep.has(cid))
+      .sort((a, b) => (session.bot.cards[a]?.rank || 0) - (session.bot.cards[b]?.rank || 0))
+      .slice(0, 4);
+    if (toDrop.length === 0) break;
+    const dRes = applyAction(session.bot, { type: 'discard', cardIds: toDrop });
+    if (dRes.error) break;
+    session.bot = dRes.state;
+  }
+
+  // Play best poker hands
+  let playedHands = 0;
+  while (session.bot.phase === 'playing' && session.bot.handsLeft > 0 && playedHands++ < 12) {
+    const cand = findBestPlayCandidate(session.bot);
+    if (!cand.cardIds.length) break;
+    const res = applyAction(session.bot, { type: 'play', cardIds: cand.cardIds });
+    if (res.error) {
+      const fb = applyAction(session.bot, { type: 'play', cardIds: session.bot.hand.slice(0, Math.min(5, session.bot.hand.length)) });
+      if (fb.error) break;
+      session.bot = fb.state;
+    } else {
+      session.bot = res.state;
+    }
+    if (session.bot.phase === 'pvpWaiting') break;
+
+    // Bot High-Roller Raise heuristic when confident or on Boss blind
+    const canRaise = session.roundStakes && !session.roundStakes.raisedBy.includes('bot') && session.roundStakes.level < 2;
+    const confident = session.bot.roundScore >= session.bot.target * (isPro ? 1.15 : 1.5);
+    const bossBluff = isPro && session.bot.blindIndex === 2 && session.bot.money >= 8;
+    if (canRaise && (confident || bossBluff) && session.bot.money >= PVP.RAISE_COST) {
+      const rRes = PVP.applyRaise(session.bot, session.roundStakes, 'bot');
+      if (rRes.ok) {
+        session.bot = rRes.actor;
+        session.roundStakes = rRes.roundStakes;
+        session.botLogs.push(`상대가 하이 롤러 레이즈! 판돈 ×${session.roundStakes.mult}`);
+      }
+    }
+
+    // Stop early if already far ahead (dealer stops earlier than highroller)
+    if (session.bot.roundScore >= session.bot.target * (isPro ? 2.1 : 1.25)) break;
+  }
+
   if (session.bot.phase === 'playing') {
     const res = applyAction(session.bot, { type: 'endRound' });
     if (!res.error) session.bot = res.state;
   }
 }
 
+export function runBotShop(session) {
+  const isPro = session.difficulty === 'highroller';
+  let b = session.bot;
+
+  // 1. Pick Augment strategically on Ante 2 / 4 / 6
+  if (b.pvp?.augmentPending && b.pvp.augmentChoices?.length > 0) {
+    const pref = isPro
+      ? ['joker_lottery', 'insurance_cert', 'golden_supply', 'amber_shard', 'black_market', 'reroll_tax', 'glass_hammer']
+      : ['golden_supply', 'joker_lottery', 'amber_shard', 'insurance_cert', 'black_market', 'reroll_tax', 'glass_hammer'];
+    const chosen = pref.find(id => b.pvp.augmentChoices.includes(id)) || b.pvp.augmentChoices[0];
+    const augRes = PVP.applyAugment(b, session.me, chosen);
+    if (augRes.ok) {
+      session.bot = augRes.actor;
+      session.me = augRes.opponent;
+      session.bot.pvp.augmentPending = false;
+      session.bot.pvp.augmentChoices = [];
+      b = session.bot;
+      session.botLogs.push(`상대 증강 선택: ${PVP.AUGMENT_MAP[chosen]?.name || chosen}`);
+    }
+  }
+
+  // 2. Shop purchases: Jokers first, then Planets (buy & use), then Vouchers
+  if (b.phase === 'shop' && b.shop) {
+    for (const item of b.shop.items || []) {
+      if (item.sold) continue;
+      if (item.kind === 'joker' && b.jokers.length < 5) {
+        const res = applyAction(b, { type: 'buy', uid: item.uid });
+        if (!res.error) { b = res.state; session.bot = b; }
+      } else if (item.kind === 'planet') {
+        const res = applyAction(b, { type: 'buy', uid: item.uid, use: true });
+        if (!res.error) { b = res.state; session.bot = b; }
+      }
+    }
+    if (b.phase === 'shop' && isPro && b.money >= 14) {
+      for (const v of b.shop.vouchers || []) {
+        if (!v.sold && b.money >= v.price + 4) {
+          const res = applyAction(b, { type: 'buy', uid: v.uid });
+          if (!res.error) { b = res.state; session.bot = b; break; }
+        }
+      }
+    }
+
+    // 3. Tactical Hex (Ante >= 2, occasionally on Dealer, regularly on Highroller)
+    if (b.phase === 'shop' && b.ante >= 2 && !b.flags?.pvpHexSentThisShop) {
+      const hexPool = ['phantom_tax', 'flipped_draw', 'lead_weight', 'gold_bounty'];
+      const wantHex = isPro ? b.money >= 8 : (b.money >= 10 && b.blindIndex === 2);
+      if (wantHex) {
+        const hexId = hexPool[(b.ante + b.blindIndex + b.jokers.length) % hexPool.length];
+        const hRes = PVP.applyBuyHex(b, session.me, hexId);
+        if (hRes.ok) {
+          session.bot = hRes.actor;
+          session.me = hRes.opponent;
+          b = session.bot;
+          session.botLogs.push(`상대가 전술 방해 [${PVP.HEX_MAP[hexId]?.name || hexId}] 발동!`);
+        }
+      }
+    }
+  }
+
+  // 4. Close any open pack safely (leave bot in shop until player departs so player Hexes apply on the very next blind)
+  if (b.phase === 'pack') {
+    const sk = applyAction(b, { type: 'packSkip' });
+    if (!sk.error) { b = sk.state; session.bot = b; }
+  }
+}
+
 export function resolveSparringShowdown(session) {
+  session.botLogs = [];
   playBotTurn(session);
+
+  const stakes = session.roundStakes || PVP.createRoundStakes();
   const sd = PVP.resolveShowdown(
     { uid: 'me', hp: session.me.pvp.hp, roundScore: session.me.roundScore, target: session.me.target },
     { uid: 'bot', hp: session.bot.pvp.hp, roundScore: session.bot.roundScore, target: session.bot.target },
     session.me.ante,
-    session.me.blindIndex
+    session.me.blindIndex,
+    { stakesMult: stakes.mult }
   );
   session.me.pvp.hp = sd.hpAfter.me;
   session.bot.pvp.hp = sd.hpAfter.bot;
-  session.lastShowdown = sd;
+
+  let potAwarded = 0;
+  let bountyAwarded = 0;
+  if (sd.roundWinnerUid) {
+    const winSt = sd.roundWinnerUid === 'me' ? session.me : session.bot;
+    if (stakes.pot > 0) {
+      winSt.money = (winSt.money || 0) + stakes.pot;
+      potAwarded = stakes.pot;
+    }
+    if (winSt.flags?.pvpSelfBounty) {
+      winSt.money = (winSt.money || 0) + 10;
+      bountyAwarded = 10;
+    }
+  }
+  for (const st of [session.me, session.bot]) {
+    if (!st.flags) st.flags = {};
+    st.flags.pvpSelfBounty = false;
+    st.flags.pvpHexSentThisShop = false;
+  }
+
+  const sdRecord = { ...sd, potAwarded, bountyAwarded, roundStakes: stakes };
+  session.lastShowdown = sdRecord;
+  session.roundStakes = PVP.createRoundStakes();
 
   if (sd.matchOver) {
     session.finished = true;
     session.winner = sd.matchWinnerUid;
-    return sd;
+    return sdRecord;
   }
 
+  // Advance both players into SHOP (with Ante 2/4/6 Augment picks)
   const wasBoss = session.me.blindIndex === 2;
   for (const st of [session.me, session.bot]) {
     st.money += (st.cashOut?.total || 0);
@@ -194,21 +517,62 @@ export function resolveSparringShowdown(session) {
       st.pvp.augmentPending = true;
       st.pvp.augmentChoices = PVP.rollAugmentChoices(st.ante, st.flags.pvpPickedAugments, st);
     }
-    startBlind(st);
+    enterShop(st);
   }
   session.bot.blinds[2].bossId = session.me.blinds[2].bossId;
   session.bot.blinds[2].name = session.me.blinds[2].name;
 
-  // Bot picks a random augment if Ante 2/4/6
-  if (session.bot.pvp.augmentPending && session.bot.pvp.augmentChoices.length > 0) {
-    const pickAug = session.bot.pvp.augmentChoices[0];
-    const augRes = PVP.applyAugment(session.bot, session.me, pickAug);
-    if (augRes.ok) {
-      session.bot = augRes.actor;
-      session.me = augRes.opponent;
-      session.bot.pvp.augmentPending = false;
-      session.bot.pvp.augmentChoices = [];
+  // Bot shops immediately so opponent jokers/hexes are visible while player shops
+  runBotShop(session);
+  return sdRecord;
+}
+
+export function applySparringAction(session, action) {
+  if (!session || session.finished) return { ok: false, error: 'MATCH_FINISHED' };
+  let events = [];
+  let showdown = null;
+
+  if (action.type === 'pvpRaise') {
+    const res = PVP.applyRaise(session.me, session.roundStakes, 'me');
+    if (!res.ok) return { ok: false, error: res.error };
+    session.me = res.actor;
+    session.roundStakes = res.roundStakes;
+    events = res.events;
+  } else if (action.type === 'buyHex') {
+    const res = PVP.applyBuyHex(session.me, session.bot, action.hexId);
+    if (!res.ok) return { ok: false, error: res.error };
+    session.me = res.actor;
+    session.bot = res.opponent;
+    events = res.events;
+  } else if (action.type === 'pickAugment') {
+    if (!session.me.pvp?.augmentPending) return { ok: false, error: 'NO_AUGMENT_PENDING' };
+    if (!session.me.pvp.augmentChoices.includes(action.augmentId)) return { ok: false, error: 'INVALID_AUGMENT_CHOICE' };
+    const res = PVP.applyAugment(session.me, session.bot, action.augmentId);
+    if (!res.ok) return { ok: false, error: res.error };
+    session.me = res.actor;
+    session.bot = res.opponent;
+    session.me.pvp.augmentPending = false;
+    session.me.pvp.augmentChoices = [];
+    events = res.events;
+  } else if (action.type === 'nextRound') {
+    if (session.me.pvp?.augmentPending) return { ok: false, error: 'AUGMENT_REQUIRED' };
+    if (session.me.phase !== 'shop') return { ok: false, error: 'BAD_PHASE' };
+    session.me.phase = 'blindSelect';
+    startBlind(session.me, events);
+    if (session.bot.phase === 'shop' || session.bot.phase === 'blindSelect') {
+      session.bot.phase = 'blindSelect';
+      startBlind(session.bot);
     }
+  } else {
+    const res = applyAction(session.me, action);
+    if (res.error) return { ok: false, error: res.error };
+    session.me = res.state;
+    events = res.events;
   }
-  return sd;
+
+  if (session.me.phase === 'pvpWaiting') {
+    showdown = resolveSparringShowdown(session);
+  }
+
+  return { ok: true, events, showdown, privateState: session.me };
 }

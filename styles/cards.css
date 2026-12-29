@@ -16,9 +16,28 @@
   flex: 0 0 auto;
   perspective: 720px;
   cursor: pointer;
+  touch-action: pan-y;
   will-change: transform;
   transform: translate3d(0, calc(var(--lift-y) + var(--idle-y)), 0) rotate(calc(var(--fan-rot) + var(--idle-rot))) scale(var(--card-scale));
   transition: transform 0.22s var(--ease-out-back), filter 0.18s ease, opacity 0.22s ease, z-index 0s;
+}
+
+.card-wrap.drag-sibling {
+  transition: transform 0.22s var(--ease-out-back), translate 210ms cubic-bezier(.2,1.35,.35,1), filter 0.18s ease, opacity 0.22s ease;
+}
+
+#motion-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 62;
+  overflow: hidden;
+}
+
+.motion-ghost {
+  pointer-events: none !important;
+  will-change: translate, scale, rotate, opacity;
+  z-index: 63;
 }
 
 /* Larger cards on wide desktops */

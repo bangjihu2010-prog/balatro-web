@@ -114,10 +114,37 @@ export function startBlind(state, events = []) {
     events.push({ t: 'bossTrigger', bossId: 'crimson', text: `${JOKER_MAP[pickJ.id]?.name || '조커'} 비활성화!` });
   }
 
+  // Reset PvP per-round hex state and activate incoming opponent hexes
+  if (!state.flags) state.flags = {};
+  state.flags.pvpActiveHexes = [];
+  state.flags.pvpPhantomTaxActive = false;
+  state.flags.pvpHexSentThisShop = false;
+  if (state.mode === 'pvp' && Array.isArray(state.flags.pvpIncomingHexes) && state.flags.pvpIncomingHexes.length > 0) {
+    state.flags.pvpActiveHexes = state.flags.pvpIncomingHexes.slice();
+    state.flags.pvpIncomingHexes = [];
+    if (state.flags.pvpActiveHexes.includes('lead_weight')) {
+      state.discardsLeft = Math.max(1, state.discardsLeft - 1);
+      events.push({ t: 'bossTrigger', bossId: 'lead_weight', text: '상대 방해 [납 추]: 버리기 -1회!' });
+    }
+    if (state.flags.pvpActiveHexes.includes('phantom_tax')) {
+      state.flags.pvpPhantomTaxActive = true;
+      events.push({ t: 'bossTrigger', bossId: 'phantom_tax', text: '상대 방해 [유령 팁]: 첫 핸드 칩 -20%!' });
+    }
+  }
+
   // Draw opening hand
   drawCards(state, mods.handSize, events);
   // Consume one-round Juggle bonus after drawing opening hand
   if (state.flags.juggleBonus) state.flags.juggleBonus = 0;
+
+  // Apply Flipped Draw hex: flip 2 opening cards face down
+  if (state.mode === 'pvp' && state.flags.pvpActiveHexes?.includes('flipped_draw') && state.hand.length > 0) {
+    const victims = shuffle(state, 'pvp_flipped_draw', state.hand).slice(0, Math.min(2, state.hand.length));
+    for (const cid of victims) {
+      if (state.cards[cid]) state.cards[cid].faceDown = true;
+    }
+    events.push({ t: 'bossTrigger', bossId: 'flipped_draw', text: '상대 방해 [암흑 딜링]: 카드 2장 뒤집힘!' });
+  }
 
   applyCeruleanBell(state, events);
   if (blind.type === 'boss') {
@@ -151,10 +178,14 @@ function handleRoundWon(state, events = []) {
   // Run round-end joker hooks (Egg, Gros Michel, Cavendish, Perishable decay)
   runJokerHook(state, 'roundEnd', { won: true }, events);
 
-  // Clear temporary PvP disabled jokers after round completes
+  // Clear temporary PvP disabled jokers & active hexes after round completes
   if (state.flags?.pvpDisabledJokers?.length) {
     state.flags.pvpDisabledJokers = [];
     for (const j of state.jokers) j.disabled = false;
+  }
+  if (state.flags) {
+    state.flags.pvpActiveHexes = [];
+    state.flags.pvpPhantomTaxActive = false;
   }
 
   // Clear boss debuffs & face-down state
@@ -206,6 +237,10 @@ function handleRoundLost(state, events = []) {
     if (state.flags?.pvpDisabledJokers?.length) {
       state.flags.pvpDisabledJokers = [];
       for (const j of state.jokers) j.disabled = false;
+    }
+    if (state.flags) {
+      state.flags.pvpActiveHexes = [];
+      state.flags.pvpPhantomTaxActive = false;
     }
     state.cashOut = calculateCashOut({ ...state, handsLeft: 0 });
     state.phase = 'pvpWaiting';
@@ -308,7 +343,12 @@ export function newRun({ deckId = 'red', stakeId = 1, seed = null, mode = 'singl
       pvpRerollTax: 0,
       pvpInsurance: 0,
       pvpFreeJoker: false,
-      pvpPendingPacks: []
+      pvpPendingPacks: [],
+      pvpIncomingHexes: [],
+      pvpActiveHexes: [],
+      pvpPhantomTaxActive: false,
+      pvpHexSentThisShop: false,
+      pvpSelfBounty: false
     },
     stats: {
       handsPlayed: 0,

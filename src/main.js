@@ -13,16 +13,38 @@ import * as audio from './audio/index.js';
 import { loadArtManifest } from './render/cardArt.js';
 import { createCardElement } from './render/cardView.js';
 import { initCardSprings } from './render/spring.js';
+import { captureMotion, flipChildren, playMotion, rectOf, setMotionSpeed, springFrom, waitMs } from './render/motion.js';
 import { playEvents, showBanner } from './render/director.js';
 import { renderTitle } from './ui/screens/title.js';
 import { renderSetup } from './ui/screens/setup.js';
-import { renderRunScene } from './ui/runScene.js';
+import { renderRunScene, syncSelectionUI } from './ui/runScene.js';
 import {
   closeModal, openCollectionModal, openGameOverModal, openOptionsModal, openRunInfoModal
 } from './ui/panels/modals.js';
 
 const SAVE_KEY = constants.SAVE_KEY;       // 'balatro_goat_v9_save'
 const OPTS_KEY = constants.OPTIONS_KEY;    // 'balatro_goat_v9_options'
+
+export const ERROR_LABELS = {
+  NO_SLOT: '슬롯이 가득 찼습니다',
+  NOT_ENOUGH_MONEY: '자금이 부족합니다',
+  AUGMENT_REQUIRED: '앤티 증강을 먼저 선택하세요',
+  MUST_PLAY_FORCED_CARD: '고정 카드를 포함해야 합니다',
+  ALREADY_RAISED: '이미 이번 라운드에 레이즈했습니다',
+  MAX_RAISE_REACHED: '이미 최대 판돈(×2)입니다',
+  HEX_ALREADY_SENT: '이번 상점에서 이미 전술 방해를 보냈습니다',
+  NO_VALID_JOKER: '적용 가능한 조커가 없습니다',
+  NO_LAST_CONSUMABLE: '복제할 직전 소모품이 없습니다',
+  NO_HAND_CARDS: '손패 카드가 없습니다',
+  NO_HANDS: '남은 핸드가 없습니다',
+  NO_DISCARDS: '남은 버리기가 없습니다',
+  ETERNAL_CANNOT_SELL: '영원 조커는 판매할 수 없습니다',
+  BAD_PHASE: '지금은 사용할 수 없는 단계입니다'
+};
+
+export function formatActionError(code) {
+  return ERROR_LABELS[code] || `실행 불가: ${code}`;
+}
 
 const defaultOptions = {
   master: 0.72,
@@ -36,15 +58,19 @@ const defaultOptions = {
 
 const app = {
   screen: 'title', // title | setup | run
+  _renderedScreen: null,
+  _openedPackSig: null,
   state: null,
   view: null,
   selectedIds: [],
   selectedJokerUid: null,
+  motionHint: null,
   busy: false,
   hudRefs: {},
   setup: { deckId: 'red', stakeId: 1, seed: '' },
   options: { ...defaultOptions },
   pvpModule: null,
+  pvp: null,
 
   loadOptions() {
     try {
@@ -64,6 +90,7 @@ const app = {
     audio.setVolumes({ master: this.options.master, music: this.options.music, sfx: this.options.sfx });
     fx.setShakeEnabled(Boolean(this.options.shake));
     fx.setCRT(Boolean(this.options.crt));
+    setMotionSpeed(this.options.speed);
     document.body.classList.toggle('suits-4color', Boolean(this.options.suits4));
   },
 
@@ -77,7 +104,7 @@ const app = {
   },
 
   saveGame() {
-    if (!this.state || this.state.mode !== 'single') return;
+    if (!this.state || this.state.mode !== 'single' || this.pvp) return;
     try {
       localStorage.setItem(SAVE_KEY, serializeRun(this.state));
     } catch {}
@@ -94,9 +121,11 @@ const app = {
     try {
       const s = deserializeRun(localStorage.getItem(SAVE_KEY));
       if (!s) return this.go('setup');
+      this.pvp = null;
       this.state = s;
       this.view = getView(s);
       this.selectedIds = [];
+      this._openedPackSig = null;
       this.syncForcedSelection();
       this.go('run');
     } catch {
@@ -105,11 +134,27 @@ const app = {
   },
 
   startNewRun(opts) {
+    this.pvp = null;
     this.state = newRun({ ...opts, mode: 'single' });
     this.view = getView(this.state);
     this.selectedIds = [];
+    this._openedPackSig = null;
     this.saveGame();
     this.go('run');
+  },
+
+  exitPvp() {
+    if (this.pvp) {
+      try { this.pvp.destroy(); } catch {}
+      this.pvp = null;
+    }
+    this.state = null;
+    this.view = null;
+    this.selectedIds = [];
+    this.selectedJokerUid = null;
+    this.motionHint = null;
+    this._openedPackSig = null;
+    this.go('title');
   },
 
   syncAtmosphere() {
@@ -119,6 +164,23 @@ const app = {
       return;
     }
     if (!this.state) return;
+    if (this.pvp) {
+      const blind = this.state.blinds?.[this.state.blindIndex];
+      if (this.state.phase === 'shop' || this.state.phase === 'pack') {
+        fx.setBackground('shop');
+        audio.playMusic('shop');
+        audio.setMusicIntensity(0.35);
+      } else if (blind?.type === 'boss') {
+        fx.setBackground({ a: '#8e1828', b: '#1e0b16' }, { speed: 1.3 });
+        audio.playMusic('boss');
+        audio.setMusicIntensity(0.82);
+      } else {
+        fx.setBackground('pvp');
+        audio.playMusic('pvp');
+        audio.setMusicIntensity(0.65);
+      }
+      return;
+    }
     if (this.state.phase === 'shop' || this.state.phase === 'pack') {
       fx.setBackground('shop');
       audio.playMusic('shop');
@@ -172,7 +234,7 @@ const app = {
       this.selectedIds.push(cid);
       audio.sfx('card_select', { pitch: 0.92 + this.selectedIds.length * 0.08 });
     }
-    this.render();
+    syncSelectionUI(this);
   },
 
   async playSelected() {
@@ -185,44 +247,90 @@ const app = {
     await this.dispatch({ type: 'discard', cardIds: this.selectedIds.slice() });
   },
 
+  async animatePlayedCards(prevState, cardIds) {
+    const handRow = document.getElementById('hand-row');
+    const playRow = document.getElementById('play-cards-row');
+    const hintEl = document.getElementById('play-hint');
+    if (hintEl) hintEl.textContent = '';
+
+    const origins = new Map();
+    for (const cid of cardIds) {
+      const handCard = handRow?.querySelector(`[data-card-id="${cid}"]`);
+      if (handCard) origins.set(cid, rectOf(handCard));
+    }
+
+    if (handRow) {
+      flipChildren(handRow, () => {
+        for (const cid of cardIds) {
+          handRow.querySelector(`[data-card-id="${cid}"]`)?.remove();
+        }
+      }, { stiffness: 250, damping: 22 });
+    }
+
+    const ordered = prevState.hand.filter(cid => cardIds.includes(cid));
+    if (playRow) {
+      playRow.innerHTML = '';
+      ordered.forEach((cid, idx) => {
+        const c = prevState.cards[cid];
+        if (!c) return;
+        const el = createCardElement('playing', c, prevState, { silentHover: true, noSway: true });
+        el.dataset.mk = `play:${cid}`;
+        playRow.appendChild(el);
+        const orig = origins.get(cid);
+        const dest = rectOf(el);
+        if (orig && dest) {
+          springFrom(el, {
+            x: orig.cx - dest.cx,
+            y: orig.cy - dest.cy,
+            scale: Math.max(0.75, orig.w / Math.max(1, dest.w)),
+            rotate: (idx - (ordered.length - 1) / 2) * 3
+          }, { delay: idx * 38, stiffness: 205, damping: 18 });
+        } else {
+          el.classList.add('play-enter');
+          el.style.animationDelay = `${idx * 45}ms`;
+        }
+      });
+    }
+    await waitMs(160 + ordered.length * 40);
+  },
+
   async dispatch(action) {
     if (!this.state || this.busy) return { error: 'BUSY' };
+    if (this.pvp) {
+      return await this.pvp.dispatchAction(action);
+    }
+
     const prevState = this.state;
     const res = applyAction(this.state, action);
     if (res.error) {
       audio.sfx('error');
-      showBanner(`실행 불가: ${res.error}`, 'boss', 900);
+      showBanner(formatActionError(res.error), 'boss', 1000);
       return res;
+    }
+
+    const hint = { ...(this.motionHint || {}) };
+    this.motionHint = null;
+    if (action.type === 'discard') {
+      hint.discard = action.cardIds.slice();
+    } else if (action.type === 'play') {
+      hint.played = action.cardIds.slice();
+      const hookDiscards = [];
+      for (const ev of res.events || []) {
+        if (ev.t === 'discard' && Array.isArray(ev.cardIds)) hookDiscards.push(...ev.cardIds);
+      }
+      if (hookDiscards.length) hint.discard = hookDiscards;
+    } else if (action.type === 'sortHand' || action.type === 'reorderHand' || action.type === 'reorderJokers') {
+      hint.deal = false;
     }
 
     this.busy = true;
     try {
-      // Animate play cards moving into center play row before advancing DOM
       if (action.type === 'play') {
-        const playRow = document.getElementById('play-cards-row');
-        const hint = document.getElementById('play-hint');
-        if (hint) hint.textContent = '';
-        for (const cid of action.cardIds) {
-          const handCard = document.querySelector(`#hand-row [data-card-id="${cid}"]`);
-          if (handCard) handCard.classList.add('launched');
-        }
-        if (playRow) {
-          playRow.innerHTML = '';
-          const ordered = prevState.hand.filter(cid => action.cardIds.includes(cid));
-          ordered.forEach((cid, idx) => {
-            const c = prevState.cards[cid];
-            if (!c) return;
-            const el = createCardElement('playing', c, prevState, { silentHover: true, noSway: true });
-            el.classList.add('play-enter');
-            el.style.animationDelay = `${idx * 45}ms`;
-            playRow.appendChild(el);
-          });
-        }
-        await playEvents(res.events, { speed: this.options.speed, refs: this.hudRefs });
-      } else {
-        await playEvents(res.events, { speed: this.options.speed, refs: this.hudRefs });
+        await this.animatePlayedCards(prevState, action.cardIds);
       }
+      await playEvents(res.events, { speed: this.options.speed, refs: this.hudRefs });
 
+      if (res.state.phase !== 'pack') this._openedPackSig = null;
       this.state = res.state;
       this.view = getView(this.state);
       this.selectedIds = [];
@@ -230,7 +338,8 @@ const app = {
       this.syncForcedSelection();
       this.saveGame();
       this.syncAtmosphere();
-      this.render();
+      this.busy = false;
+      this.render(hint);
 
       if (this.state.phase === 'gameOver') {
         openGameOverModal(this, false);
@@ -247,15 +356,22 @@ const app = {
     closeModal();
     this.screen = screenId;
     this.syncAtmosphere();
-    this.render();
+    this.render({ deal: screenId === 'run' });
   },
 
-  render() {
+  render(motionHints = null) {
     const root = document.getElementById('app');
     if (!root) return;
+    const snap = (this.screen === 'run' && this._renderedScreen === 'run') ? captureMotion(root) : new Map();
+
     if (this.screen === 'title') renderTitle(root, this);
     else if (this.screen === 'setup') renderSetup(root, this);
     else if (this.screen === 'run') renderRunScene(root, this);
+
+    this._renderedScreen = this.screen;
+    if (this.screen === 'run') {
+      playMotion(root, snap, motionHints || {});
+    }
   },
 
   openRunInfo(tab = 'hands') { openRunInfoModal(this, tab); },

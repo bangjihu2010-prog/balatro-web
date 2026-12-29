@@ -135,10 +135,26 @@ export async function playEvents(events, { speed = 1, refs = {} } = {}) {
       sfx('boss_reveal');
       fx.shake(0.45);
       await wait(280, speed);
+    } else if (ev.t === 'cardChanged') {
+      const el = findCardEl({ kind: 'card', id: ev.cardId });
+      if (el) {
+        pulseEl(el, 'juice-pop', 320);
+        fx.burstElement(el, 'special', 12);
+      }
+      sfx('card_flip');
+      await wait(120, speed);
+    } else if (ev.t === 'jokerChanged') {
+      const el = findCardEl({ kind: 'joker', id: ev.uid });
+      if (el) {
+        pulseEl(el, 'juice-pop', 360);
+        fx.burstElement(el, 'xmult', 16);
+      }
+      sfx('level_up');
+      await wait(160, speed);
     } else if (ev.t === 'scoreTotal') {
       const ratio = ev.target > 0 ? ev.roundScore / ev.target : 0;
       const intensity = ev.score > 0 ? Math.min(1, Math.log10(ev.score + 10) / 5.5) : 0;
-      if (refs.scoreValEl) refs.scoreValEl.textContent = formatNumber(ev.roundScore);
+      if (refs.scoreValEl) animateScoreCounter(refs.scoreValEl, ev.roundScore, speed);
       if (refs.progressEl) refs.progressEl.style.width = `${Math.min(100, ratio * 100).toFixed(1)}%`;
       if (refs.scoreBoxEl) {
         fx.setFlame(refs.scoreBoxEl, Math.min(1, Math.max(ratio * 0.9, intensity)), { hue: ratio >= 1 ? 'gold' : 'mult' });
@@ -200,4 +216,31 @@ export async function playEvents(events, { speed = 1, refs = {} } = {}) {
       }
     }
   }
+}
+
+function animateScoreCounter(el, targetVal, speed = 1) {
+  const startVal = Number(el.dataset.v) || 0;
+  const endVal = Number(targetVal) || 0;
+  el.dataset.v = String(endVal);
+  if (startVal === endVal) {
+    el.textContent = formatNumber(endVal);
+    return;
+  }
+  const token = Symbol();
+  el._scoreToken = token;
+  const dur = Math.max(80, 280 / (fastForward ? 4 : Math.max(1, speed)));
+  const t0 = performance.now();
+  const step = (now) => {
+    if (el._scoreToken !== token || !el.isConnected) return;
+    const p = Math.min(1, (now - t0) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    const val = Math.round(startVal + (endVal - startVal) * eased);
+    el.textContent = formatNumber(val);
+    if (p < 1) requestAnimationFrame(step);
+    else {
+      el.textContent = formatNumber(endVal);
+      pulseEl(el, 'pop', 180);
+    }
+  };
+  requestAnimationFrame(step);
 }

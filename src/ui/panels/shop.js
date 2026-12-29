@@ -1,8 +1,11 @@
 /**
  * ROYAL FLUSH — Luxury Casino Shop Panel
- * Card slots (Joker/Tarot/Planet/Spectral), Voucher slot, 2 Booster Packs, Reroll & Next Round.
+ * Card slots (Joker/Tarot/Planet/Spectral), Buy & Use for non-targeted consumables,
+ * Voucher slot, 2 Booster Packs, PvP Tactical Hex bar, Reroll & Next Round.
  */
+import { getConsumableDef, validateConsumableUse } from '../../core/index.js';
 import { createCardElement } from '../../render/cardView.js';
+import { rectOf } from '../../render/motion.js';
 import { formatMoney } from '../format.js';
 import { sfx } from '../../audio/index.js';
 
@@ -13,6 +16,10 @@ export function renderShopPanel(container, app) {
 
   const rerollCost = view.rerollCost;
   const freeJokerArmed = Boolean(state.flags?.pvpFreeJoker);
+  const augPending = Boolean(app.pvp && state.pvp?.augmentPending);
+  const nextLabel = app.pvp
+    ? (augPending ? '증강을 먼저 선택하세요' : '다음 블라인드 출격 ⚔')
+    : '다음 라운드 →';
 
   container.innerHTML = `
     <div class="phase-surface wood-panel">
@@ -25,7 +32,7 @@ export function renderShopPanel(container, app) {
           <button type="button" class="btn-casino btn-emerald" id="btn-shop-reroll" ${state.money < rerollCost ? 'disabled' : ''}>
             리롤 (${rerollCost === 0 ? '무료' : formatMoney(rerollCost)})
           </button>
-          <button type="button" class="btn-casino btn-brass" id="btn-shop-next">다음 라운드 →</button>
+          <button type="button" class="btn-casino btn-brass" id="btn-shop-next" ${augPending ? 'disabled' : ''}>${nextLabel}</button>
         </div>
       </div>
 
@@ -40,6 +47,8 @@ export function renderShopPanel(container, app) {
           <div class="shop-items" id="shop-extras"></div>
         </div>
       </div>
+
+      ${app.pvp ? '<div id="pvp-shop-hex-host"></div>' : ''}
     </div>
   `;
 
@@ -55,6 +64,7 @@ export function renderShopPanel(container, app) {
       edition: item.edition || null,
       stickers: item.stickers || null
     }, state);
+    cardEl.dataset.mk = `shop:${item.uid}`;
     slot.appendChild(cardEl);
 
     const effPrice = item.kind === 'joker' && freeJokerArmed ? 0 : item.price;
@@ -75,21 +85,28 @@ export function renderShopPanel(container, app) {
       buyBtn.disabled = !canAfford;
       buyBtn.addEventListener('click', () => {
         sfx(item.kind === 'pack' ? 'pack_open' : 'buy');
+        app.motionHint = { flyFrom: rectOf(cardEl), flyKind: item.kind };
         app.dispatch({ type: 'buy', uid: item.uid });
       });
       btnRow.appendChild(buyBtn);
 
-      if (item.kind === 'planet') {
-        const useBtn = document.createElement('button');
-        useBtn.type = 'button';
-        useBtn.className = 'btn-casino btn-chips';
-        useBtn.textContent = '즉시사용';
-        useBtn.disabled = !canAfford;
-        useBtn.addEventListener('click', () => {
-          sfx('buy');
-          app.dispatch({ type: 'buy', uid: item.uid, use: true });
-        });
-        btnRow.appendChild(useBtn);
+      // Buy & Use for Planets, non-targeted Tarots, and non-targeted Spectrals
+      if (['planet', 'tarot', 'spectral'].includes(item.kind) && !['sigil', 'immolate'].includes(item.id)) {
+        const def = getConsumableDef(item.kind, item.id);
+        const needMax = def?.need?.[1] ?? 0;
+        if (needMax === 0 && validateConsumableUse(state, item.kind, item.id, []) === null) {
+          const useBtn = document.createElement('button');
+          useBtn.type = 'button';
+          useBtn.className = 'btn-casino btn-chips';
+          useBtn.textContent = '즉시사용';
+          useBtn.disabled = !canAfford;
+          useBtn.addEventListener('click', () => {
+            sfx('buy');
+            app.motionHint = { flyFrom: rectOf(cardEl), flyKind: 'use' };
+            app.dispatch({ type: 'buy', uid: item.uid, use: true });
+          });
+          btnRow.appendChild(useBtn);
+        }
       }
 
       slot.appendChild(btnRow);
@@ -101,6 +118,11 @@ export function renderShopPanel(container, app) {
   for (const it of shop.items) mountSlot(itemsHost, it);
   for (const v of shop.vouchers) mountSlot(extrasHost, v);
   for (const p of shop.packs) mountSlot(extrasHost, p);
+
+  if (app.pvp) {
+    const hexHost = container.querySelector('#pvp-shop-hex-host');
+    if (hexHost) app.pvp.renderShopHexes(hexHost);
+  }
 
   container.querySelector('#btn-shop-reroll').addEventListener('click', () => {
     sfx('reroll');

@@ -1,10 +1,12 @@
 /**
- * ROYAL FLUSH — Booster Pack Opening Panel
+ * ROYAL FLUSH — Booster Pack Opening Panel (with Metallic Foil Tear & Card Flip Cascade)
  * Supports Standard, Buffoon, Celestial, Arcana & Spectral packs (with hand targeting).
  */
 import { DATA } from '../../core/index.js';
 import { createCardElement } from '../../render/cardView.js';
+import { rectOf, springFrom } from '../../render/motion.js';
 import { sfx } from '../../audio/index.js';
+import * as fx from '../../fx/index.js';
 
 export function renderPackPanel(container, app) {
   const { state, selectedIds } = app;
@@ -12,9 +14,12 @@ export function renderPackPanel(container, app) {
   if (!pack) return;
 
   const isTargetedCat = pack.cat === 'arcana' || pack.cat === 'spectral';
+  const sig = `${pack.packId}:${pack.choices.map(c => c.uid).join(',')}`;
+  const isFreshOpen = app._openedPackSig !== sig;
+  if (isFreshOpen) app._openedPackSig = sig;
 
   container.innerHTML = `
-    <div class="phase-surface wood-panel">
+    <div class="phase-surface wood-panel pack-surface" id="pack-surface">
       <div class="phase-header">
         <div>
           <h3 class="phase-title">${pack.name}</h3>
@@ -29,6 +34,7 @@ export function renderPackPanel(container, app) {
     </div>
   `;
 
+  const surface = container.querySelector('#pack-surface');
   const host = container.querySelector('#pack-choices');
 
   pack.choices.forEach((choice, idx) => {
@@ -52,6 +58,9 @@ export function renderPackPanel(container, app) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn-casino btn-brass';
+      btn.dataset.packPick = String(idx);
+      btn.dataset.needMin = String(need[0]);
+      btn.dataset.needMax = String(need[1]);
       btn.style.minHeight = '32px';
       btn.style.padding = '5px 12px';
       btn.style.fontSize = '12px';
@@ -59,13 +68,41 @@ export function renderPackPanel(container, app) {
       btn.disabled = !targetOk;
       btn.addEventListener('click', () => {
         sfx('buy');
-        app.dispatch({ type: 'packPick', index: idx, targets: need[1] > 0 ? selectedIds.slice() : [] });
+        const fromRect = rectOf(cardEl);
+        app.motionHint = {
+          flyFrom: fromRect,
+          flyKind: choice.kind === 'card' ? 'deck' : choice.kind,
+          flyGhost: choice.kind === 'card' ? cardEl.cloneNode(true) : null
+        };
+        app.dispatch({ type: 'packPick', index: idx, targets: need[1] > 0 ? app.selectedIds.slice() : [] });
       });
       slot.appendChild(btn);
     }
 
     host.appendChild(slot);
+
+    if (isFreshOpen && !choice.picked) {
+      springFrom(cardEl, { y: 40, scale: 0.6, rotateY: 94, opacity: 0 }, {
+        delay: 140 + idx * 70,
+        stiffness: 165,
+        damping: 15
+      });
+    }
   });
+
+  if (isFreshOpen && surface) {
+    const tear = document.createElement('div');
+    tear.className = `pack-tear-overlay pack-cat-${pack.cat || 'buffoon'}`;
+    tear.innerHTML = `<div class="pack-tear-top"><span>${pack.name}</span></div><div class="pack-tear-bottom"></div>`;
+    surface.appendChild(tear);
+    sfx('pack_open');
+    const dur = Math.max(160, 420 / Math.max(1, app.options?.speed || 1));
+    tear.style.setProperty('--tear-dur', `${dur}ms`);
+    setTimeout(() => {
+      if (surface.isConnected) fx.burstElement(surface, 'confetti', 28);
+    }, Math.round(dur * 0.35));
+    setTimeout(() => tear.remove(), dur + 180);
+  }
 
   container.querySelector('#btn-pack-skip').addEventListener('click', () => {
     sfx('button');

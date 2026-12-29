@@ -146,6 +146,15 @@ export function scorePlay(state, playedIds) {
     mult
   });
 
+  if (state.flags?.pvpPhantomTaxActive) {
+    state.flags.pvpPhantomTaxActive = false;
+    const reduced = Math.max(1, Math.floor(chips * 0.8));
+    const lost = chips - reduced;
+    chips = reduced;
+    events.push({ t: 'bossTrigger', bossId: 'phantom_tax', text: '유령 팁 발동: 첫 핸드 칩 -20%!' });
+    events.push({ t: 'effect', src: { kind: 'hand', id: 'tax' }, chips: -lost, text: `-${lost} 칩`, color: 'debuff', totals: { chips, mult } });
+  }
+
   const emitEffect = (src, delta) => {
     if (delta.chips) chips = clampScoreNum(chips + delta.chips);
     if (delta.mult) mult = clampScoreNum(mult + delta.mult);

@@ -30,9 +30,9 @@ export function renderRunScene(container, app) {
   const activeHandIds = state.phase === 'pack' && state.pack?.hand ? state.pack.hand : state.hand;
   const preview = state.phase === 'playing' ? previewHand(state, selectedIds) : null;
 
-  const hideHandForPanel = ['blindSelect', 'roundWon', 'shop'].includes(state.phase);
+  const hideHandForPanel = ['blindSelect', 'roundWon', 'shop', 'pvpWaiting'].includes(state.phase);
   container.innerHTML = `
-    <div class="run-scene ${hideHandForPanel ? 'phase-modal-open' : ''}">
+    <div class="run-scene ${hideHandForPanel ? 'phase-modal-open' : ''} ${app.pvp ? 'is-pvp' : ''}">
       <!-- Sidebar HUD (transforms to top bar on iPad portrait / phones) -->
       <aside class="sidebar wood-panel" aria-label="게임 HUD">
         <div class="blind-plaque is-${blind.type}">
@@ -52,7 +52,7 @@ export function renderRunScene(container, app) {
 
         <div class="score-box" id="hud-score-box">
           <div class="score-label">현재 라운드 점수</div>
-          <div class="score-val" id="hud-score-val">${formatNumber(state.roundScore)}</div>
+          <div class="score-val" id="hud-score-val" data-v="${state.roundScore}">${formatNumber(state.roundScore)}</div>
           <div class="score-progress"><div class="score-progress-fill" id="hud-progress" style="width:${ratio.toFixed(1)}%"></div></div>
         </div>
 
@@ -61,7 +61,7 @@ export function renderRunScene(container, app) {
             <span class="eq-hand-name" id="hud-hand-name">${preview?.name || (state.phase === 'shop' ? '상점 정비 중' : '카드 선택 대기')}</span>
             ${preview?.level ? `<span class="eq-hand-lv" id="hud-hand-lv">Lv.${preview.level}</span>` : `<span class="eq-hand-lv" id="hud-hand-lv" style="opacity:.4">-</span>`}
           </div>
-          ${preview?.bossBlocked ? `<div class="eq-boss-warn">${preview.bossBlocked}</div>` : ''}
+          <div class="eq-boss-warn" id="hud-boss-warn" ${preview?.bossBlocked ? '' : 'hidden'}>${preview?.bossBlocked || ''}</div>
           <div class="eq-pills">
             <div class="eq-pill eq-chips" id="hud-chips">${preview ? formatNumber(preview.chips) : '0'}</div>
             <div class="eq-x">×</div>
@@ -96,12 +96,13 @@ export function renderRunScene(container, app) {
         <div class="hud-btns">
           <button type="button" class="btn-casino btn-dark" id="btn-run-info">런 정보</button>
           <button type="button" class="btn-casino btn-dark" id="btn-run-opts">설정</button>
-          <button type="button" class="btn-casino btn-royal span-2" id="btn-run-title">타이틀로</button>
+          <button type="button" class="btn-casino btn-royal span-2" id="btn-run-title">${app.pvp ? 'PvP 나가기' : '타이틀로'}</button>
         </div>
       </aside>
 
       <!-- Main Table Area -->
       <main class="table-area">
+        ${app.pvp ? '<div id="pvp-hud-host" class="pvp-hud-host"></div>' : ''}
         <!-- Top Racks: Jokers + Consumables -->
         <div class="top-racks">
           <section class="rack velvet-inset" aria-label="조커 슬롯">
@@ -153,6 +154,7 @@ export function renderRunScene(container, app) {
                       ${state.phase !== 'playing' || selectedIds.length === 0 || state.discardsLeft <= 0 || app.busy ? 'disabled' : ''}>
                 버리기 (${state.discardsLeft})
               </button>
+              ${app.pvp && state.phase === 'playing' ? app.pvp.renderActionButtons() : ''}
             </div>
           </div>
 
@@ -181,8 +183,15 @@ export function renderRunScene(container, app) {
 
   // Populate Jokers with drag-reorder + click sell confirmation toggle
   const jRack = container.querySelector('#joker-rack');
+  const sellJoker = (j) => {
+    sfx('sell');
+    app.selectedJokerUid = null;
+    app.motionHint = { ...(app.motionHint || {}), sold: [j.uid] };
+    app.dispatch({ type: 'sellJoker', uid: j.uid });
+  };
   state.jokers.forEach((j) => {
     const el = createCardElement('joker', j, state);
+    el.dataset.mk = `joker:${j.uid}`;
     el.addEventListener('click', () => {
       if (el.dataset.wasDragged || app.busy) return;
       if (j.stickers?.eternal) {
@@ -190,17 +199,11 @@ export function renderRunScene(container, app) {
         return;
       }
       if (app.selectedJokerUid === j.uid) {
-        sfx('sell');
-        app.selectedJokerUid = null;
-        app.dispatch({ type: 'sellJoker', uid: j.uid });
+        sellJoker(j);
       } else {
         sfx('card_select');
         app.selectedJokerUid = j.uid;
-        showSellStrip(el, `판매 +$${j.sellValue}`, () => {
-          sfx('sell');
-          app.selectedJokerUid = null;
-          app.dispatch({ type: 'sellJoker', uid: j.uid });
-        });
+        showSellStrip(el, `판매 +$${j.sellValue}`, () => sellJoker(j));
       }
     });
     jRack.appendChild(el);
@@ -211,19 +214,23 @@ export function renderRunScene(container, app) {
   const cRack = container.querySelector('#cons-rack');
   state.consumables.forEach((con) => {
     const el = createCardElement(con.kind, con, state);
+    el.dataset.mk = `cons:${con.uid}`;
     el.addEventListener('click', () => {
       if (app.busy) return;
       const map = con.kind === 'tarot' ? DATA.TAROT_MAP : con.kind === 'planet' ? DATA.PLANET_MAP : DATA.SPECTRAL_MAP;
       const def = map[con.id];
       const need = def?.need || [0, 0];
-      const okTarget = need[1] === 0 || (selectedIds.length >= need[0] && selectedIds.length <= need[1]);
+      const sel = app.selectedIds;
+      const okTarget = need[1] === 0 || (sel.length >= need[0] && sel.length <= need[1]);
       if (okTarget && ['playing', 'shop', 'blindSelect', 'pack'].includes(state.phase)) {
         sfx('level_up');
-        app.dispatch({ type: 'useConsumable', uid: con.uid, targets: need[1] > 0 ? selectedIds.slice() : [] });
+        app.motionHint = { ...(app.motionHint || {}), used: [con.uid] };
+        app.dispatch({ type: 'useConsumable', uid: con.uid, targets: need[1] > 0 ? sel.slice() : [] });
       } else {
         sfx('card_select');
         showSellStrip(el, need[1] > 0 ? `${need[0]}~${need[1]}장 선택 필요 (판매)` : '판매', () => {
           sfx('sell');
+          app.motionHint = { ...(app.motionHint || {}), sold: [con.uid] };
           app.dispatch({ type: 'sellConsumable', uid: con.uid });
         });
       }
@@ -243,6 +250,7 @@ export function renderRunScene(container, app) {
     const isSel = selectedIds.includes(cid);
     const isForced = state.phase === 'playing' && state.bossState?.forcedCardId === cid;
     const el = createCardElement('playing', card, state, { selected: isSel, forced: isForced, fanRot });
+    el.dataset.mk = `hand:${cid}`;
     el.style.marginLeft = i === 0 ? '0px' : `${overlapPx}px`;
     el.addEventListener('click', () => {
       if (el.dataset.wasDragged || app.busy) return;
@@ -252,12 +260,20 @@ export function renderRunScene(container, app) {
   });
   enableRowDragReorder(handRow, 'data-card-id', (order) => app.dispatch({ type: 'reorderHand', order }));
 
+  // PvP duel HUD (HP bars, opponent live board, augments) — only when a PvP session is active
+  if (app.pvp) {
+    const hudHost = container.querySelector('#pvp-hud-host');
+    if (hudHost) app.pvp.renderHud(hudHost);
+    app.pvp.bindActionButtons(container);
+  }
+
   // Mount Phase Panel inside center-stage
   const phaseHost = container.querySelector('#phase-panel');
   if (state.phase === 'blindSelect') renderBlindSelectPanel(phaseHost, app);
   else if (state.phase === 'roundWon') renderCashOutPanel(phaseHost, app);
   else if (state.phase === 'shop') renderShopPanel(phaseHost, app);
   else if (state.phase === 'pack') renderPackPanel(phaseHost, app);
+  else if (state.phase === 'pvpWaiting' && app.pvp) app.pvp.renderWaitingPanel(phaseHost);
 
   // Wire HUD & action buttons
   container.querySelector('#btn-play').addEventListener('click', () => app.playSelected());
@@ -267,13 +283,89 @@ export function renderRunScene(container, app) {
   container.querySelector('#btn-deck-view').addEventListener('click', () => { sfx('button'); app.openRunInfo('deck'); });
   container.querySelector('#btn-run-info').addEventListener('click', () => { sfx('button'); app.openRunInfo('hands'); });
   container.querySelector('#btn-run-opts').addEventListener('click', () => { sfx('button'); app.openOptions(); });
-  container.querySelector('#btn-run-title').addEventListener('click', () => { sfx('button'); app.go('title'); });
+  container.querySelector('#btn-run-title').addEventListener('click', () => {
+    sfx('button');
+    if (app.pvp) app.exitPvp();
+    else app.go('title');
+  });
   container.querySelector('#btn-cycle-speed')?.addEventListener('click', () => {
     const next = app.options.speed === 1 ? 2 : app.options.speed === 2 ? 4 : 1;
     sfx('tick', { pitch: 0.9 + next * 0.15 });
     app.updateOptions({ speed: next });
     app.render();
   });
+}
+
+/**
+ * Lightweight selection updater — toggles `.selected`, refreshes live hand preview,
+ * action button states, and booster pack target buttons WITHOUT rebuilding DOM.
+ */
+export function syncSelectionUI(app) {
+  const { state, selectedIds } = app;
+  if (!state) return;
+
+  document.querySelectorAll('.inline-sell-btn').forEach(b => b.remove());
+  const selSet = new Set(selectedIds);
+  document.querySelectorAll('#hand-row .card-wrap[data-card-id]').forEach((el) => {
+    el.classList.toggle('selected', selSet.has(el.dataset.cardId));
+  });
+
+  if (state.phase === 'playing') {
+    const pv = previewHand(state, selectedIds);
+    const nameEl = document.getElementById('hud-hand-name');
+    const lvEl = document.getElementById('hud-hand-lv');
+    const chipsEl = document.getElementById('hud-chips');
+    const multEl = document.getElementById('hud-mult');
+    const warnEl = document.getElementById('hud-boss-warn');
+
+    const prevChips = chipsEl?.textContent;
+    const prevMult = multEl?.textContent;
+    const nextChips = pv ? formatNumber(pv.chips) : '0';
+    const nextMult = pv ? formatMult(pv.mult) : '0';
+
+    if (nameEl) nameEl.textContent = pv?.name || '카드 선택 대기';
+    if (lvEl) {
+      lvEl.textContent = pv?.level ? `Lv.${pv.level}` : '-';
+      lvEl.style.opacity = pv?.level ? '1' : '.4';
+    }
+    if (chipsEl) {
+      chipsEl.textContent = nextChips;
+      if (nextChips !== prevChips) { chipsEl.classList.remove('pop'); void chipsEl.offsetWidth; chipsEl.classList.add('pop'); }
+    }
+    if (multEl) {
+      multEl.textContent = nextMult;
+      if (nextMult !== prevMult) { multEl.classList.remove('pop'); void multEl.offsetWidth; multEl.classList.add('pop'); }
+    }
+    if (warnEl) {
+      if (pv?.bossBlocked) {
+        warnEl.textContent = pv.bossBlocked;
+        warnEl.hidden = false;
+      } else {
+        warnEl.textContent = '';
+        warnEl.hidden = true;
+      }
+    }
+  }
+
+  const playBtn = document.getElementById('btn-play');
+  if (playBtn) {
+    playBtn.textContent = `핸드 플레이 (${selectedIds.length})`;
+    playBtn.disabled = state.phase !== 'playing' || selectedIds.length === 0 || app.busy;
+  }
+  const discBtn = document.getElementById('btn-discard');
+  if (discBtn) {
+    discBtn.disabled = state.phase !== 'playing' || selectedIds.length === 0 || state.discardsLeft <= 0 || app.busy;
+  }
+
+  if (state.phase === 'pack') {
+    document.querySelectorAll('[data-pack-pick]').forEach((btn) => {
+      const min = Number(btn.dataset.needMin) || 0;
+      const max = Number(btn.dataset.needMax) || 0;
+      const ok = max === 0 || (selectedIds.length >= min && selectedIds.length <= max);
+      btn.disabled = !ok || app.busy;
+      btn.textContent = max > 0 && !ok ? `${min}~${max}장 선택` : '선택';
+    });
+  }
 }
 
 function showSellStrip(cardEl, label, onSell) {

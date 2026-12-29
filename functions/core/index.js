@@ -22,6 +22,7 @@ import { calculateCashOut } from './economy.js';
 import { evaluateHand } from './hands.js';
 import { enterShop } from './shop.js';
 import { openBoosterPack } from './packs.js';
+import { validateConsumableUse } from './consumables.js';
 import * as PVP from './pvp-rules.js';
 
 export const DATA = {
@@ -52,7 +53,9 @@ export const DATA = {
   SEALS,
   STICKERS,
   AUGMENTS: PVP.AUGMENT_DEFS,
-  AUGMENT_MAP: PVP.AUGMENT_MAP
+  AUGMENT_MAP: PVP.AUGMENT_MAP,
+  HEXES: PVP.HEX_DEFS,
+  HEX_MAP: PVP.HEX_MAP
 };
 
 export function getView(state) {
@@ -125,5 +128,6 @@ export {
   describeJoker,
   getHandStats,
   getConsumableDef,
+  validateConsumableUse,
   PVP
 };
