@@ -1101,7 +1101,8 @@
       { id: 'dejavu',  name: '데자뷰', need: [1,1], desc: '선택한 카드 1장에 레드 봉인(효과 1회 재발동) 부여' },
       { id: 'talisman',name: '부적',   need: [1,1], desc: '선택한 카드 1장에 골드 봉인(득점 시 +$3) 부여' },
       { id: 'wraith',  name: '환상',   need: [0,0], desc: '희귀 조커 1장 즉시 생성 (자금 $0이 됨)' },
-      { id: 'soul',    name: '영혼',   need: [0,0], desc: '전설 조커 1장 즉시 생성 (트리불렛/페르케오)' }
+      { id: 'soul',    name: '영혼',   need: [0,0], desc: '전설 조커 1장 즉시 생성 (트리불렛/페르케오)' },
+      { id: 'black_hole', name: '블랙홀', need: [0,0], desc: '모든 12개 포커 족보 레벨 +1' }
     ];
     const SPECTRAL_MAP = Object.fromEntries(SPECTRAL_DEFS.map(s => [s.id, s]));
 
@@ -1741,6 +1742,13 @@
               ctx.fillStyle = '#c084fc'; ctx.fillRect(20, 24, 20, 32);
               ctx.fillStyle = '#fde047'; ctx.fillRect(25, 29, 10, 20); ctx.fillRect(22, 34, 16, 10);
               ctx.fillStyle = '#fef9c3'; ctx.fillRect(28, 36, 4, 6);
+            } else if (id === 'black_hole') {
+              ctx.fillStyle = '#020617'; ctx.fillRect(14, 24, 32, 32);
+              ctx.fillStyle = '#38bdf8'; ctx.fillRect(10, 36, 40, 8); ctx.fillRect(16, 32, 28, 4); ctx.fillRect(16, 44, 28, 4);
+              ctx.fillStyle = '#a855f7'; ctx.fillRect(12, 38, 36, 4);
+              ctx.fillStyle = '#000000'; ctx.fillRect(20, 28, 20, 24); ctx.fillRect(18, 32, 24, 16);
+              ctx.fillStyle = '#fde047'; ctx.fillRect(22, 28, 16, 2); ctx.fillRect(22, 50, 16, 2);
+              ctx.fillStyle = '#e0f2fe'; ctx.fillRect(14, 20, 2, 2); ctx.fillRect(44, 24, 2, 2); ctx.fillRect(42, 56, 2, 2);
             } else {
               // Hooded wraith
               ctx.fillStyle = '#cbd5e1'; ctx.fillRect(20,20,20,40); ctx.fillRect(16,28,28,28);
@@ -2029,6 +2037,7 @@
       const handIdSet = new Set(s.hand.map(c => c && c.id));
       s.selectedIds = s.selectedIds.filter(id => handIdSet.has(id));
       if (!Array.isArray(s.drawPile)) s.drawPile = [];
+      if (!Array.isArray(s.discardPile)) s.discardPile = [];
       if (!Array.isArray(s.playedHandsThisRound)) s.playedHandsThisRound = [];
       if (s.phase === 'pack' && (!s.packState || !Array.isArray(s.packState.choices))) s.phase = 'shop';
       if (!['select', 'play', 'cashout', 'shop', 'pack'].includes(s.phase)) s.phase = 'select';
@@ -2205,6 +2214,7 @@
         discardsLeft: 3,
         deck: createInitialDeck(deckId),
         drawPile: [],
+        discardPile: [],
         hand: [],
         selectedIds: [],
         jokers: [],
@@ -2319,6 +2329,7 @@
       state.playedHandsThisRound = [];
       state.selectedIds = [];
       state.drawPile = shuffle(state.deck);
+      state.discardPile = [];
       state.hand = [];
 
       state.jokers.forEach(j => { j.faceDown = false; j.disabled = false; });
@@ -2326,9 +2337,6 @@
         state.jokers = shuffle(state.jokers).map(j => ({ ...j, faceDown: true }));
       }
       applyCrimsonHeart();
-      const idolPool = state.deck.filter(c => c.enh !== 'stone');
-      const idolPick = idolPool.length ? idolPool[Math.floor(Math.random() * idolPool.length)] : null;
-      state.idolTarget = idolPick ? { rank: idolPick.rank, suit: idolPick.suit } : { rank: 14, suit: 'S' };
 
       const drawn = [];
       for (let i = 0; i < state.handSize && state.drawPile.length > 0; i++) {
@@ -2443,6 +2451,8 @@
       const firstRects = new Map();
       for (const c of state.hand) if (!discIds.includes(c.id)) { const s = slotDomMap.get(c.id); if (s) firstRects.set(c.id, s.getBoundingClientRect()); }
 
+      if (!Array.isArray(state.discardPile)) state.discardPile = [];
+      state.discardPile.push(...discCards);
       state.hand = state.hand.filter(c => !discIds.includes(c.id));
       state.selectedIds = [];
       const newIds = [];
@@ -2567,6 +2577,8 @@
 
       const played = state.hand.filter(c => state.selectedIds.includes(c.id));
       state.hand = state.hand.filter(c => !state.selectedIds.includes(c.id));
+      if (!Array.isArray(state.discardPile)) state.discardPile = [];
+      state.discardPile.push(...played);
       state.selectedIds = [];
       state.handsLeft -= 1;
 
@@ -2574,7 +2586,7 @@
         const hookDiscarded = [];
         for (let k = 0; k < 2 && state.hand.length > 0; k++) {
           const [removed] = state.hand.splice(Math.floor(Math.random() * state.hand.length), 1);
-          if (removed) hookDiscarded.push(removed);
+          if (removed) { hookDiscarded.push(removed); state.discardPile.push(removed); }
         }
         for (const dc of hookDiscarded) {
           if (dc.seal === 'purple' && state.consumables.length < getEffectiveMaxCons()) {
@@ -2792,9 +2804,6 @@
       if (state.handsLeft <= 0) { isAnimating = false; openGameOverModal(); return; }
 
       applyCrimsonHeart();
-      const idolPool = state.deck.filter(c => c.enh !== 'stone');
-      const idolPick = idolPool.length ? idolPool[Math.floor(Math.random() * idolPool.length)] : null;
-      state.idolTarget = idolPick ? { rank: idolPick.rank, suit: idolPick.suit } : { rank: 14, suit: 'S' };
       const firstRects = new Map();
       for (const c of state.hand) { const s = slotDomMap.get(c.id); if (s) firstRects.set(c.id, s.getBoundingClientRect()); }
 
@@ -2823,10 +2832,19 @@
       state.phase = 'cashout';
       state.jokers.forEach(j => { j.faceDown = false; j.disabled = false; });
 
+      let cashoutMimeCount = 0;
+      for (let ji = 0; ji < state.jokers.length; ji++) {
+        const eff = getEffectiveJokerTarget(ji);
+        if (eff && eff.id === 'mime') cashoutMimeCount += 1;
+      }
       for (const hc of state.hand) {
-        if (hc.seal === 'blue' && state.lastPlayedHandType && state.consumables.length < getEffectiveMaxCons()) {
-          state.consumables.push({ uid: nextUid('cs'), kind: 'planet', id: state.lastPlayedHandType });
-          showToast(`블루 봉인: ${HAND_MAP[state.lastPlayedHandType].planet} 생성!`);
+        if (hc.seal === 'blue' && !isCardDebuffed(hc) && state.lastPlayedHandType) {
+          for (let r = 0; r < 1 + cashoutMimeCount; r++) {
+            if (state.consumables.length < getEffectiveMaxCons()) {
+              state.consumables.push({ uid: nextUid('cs'), kind: 'planet', id: state.lastPlayedHandType });
+              showToast(`블루 봉인: ${HAND_MAP[state.lastPlayedHandType].planet} 생성!`);
+            }
+          }
         }
       }
       state.jokers = state.jokers.filter(j => {
@@ -2842,12 +2860,7 @@
       const interestCap = state.vouchers.includes('money_tree') ? 20 : state.vouchers.includes('seed_money') ? 10 : 5;
       const interest = isGreen ? 0 : Math.min(interestCap, Math.floor(state.money / 5));
       const goldJ = state.jokers.filter(j => j.id === 'golden').length * 4;
-      let mimeCount = 0;
-      for (let ji = 0; ji < state.jokers.length; ji++) {
-        const eff = getEffectiveJokerTarget(ji);
-        if (eff && eff.id === 'mime') mimeCount += 1;
-      }
-      const goldC = state.hand.filter(c => c.enh === 'gold').length * 3 * (1 + mimeCount);
+      const goldC = state.hand.filter(c => c.enh === 'gold').length * 3 * (1 + cashoutMimeCount);
       let invB = 0;
       if (state.blindIndex === 2) {
         while (state.activeTags.includes('investment')) {
@@ -3023,10 +3036,10 @@
       const def = PACK_MAP[p.id];
       const choices = [];
       for (let i = 0; i < def.count; i++) {
-        if (def.id === 'arcana') { if (Math.random() < 0.05) choices.push({ kind: 'spectral', id: 'soul' }); else choices.push({ kind: 'tarot', id: TAROT_DEFS[Math.floor(Math.random() * TAROT_DEFS.length)].id }); }
-        else if (def.id === 'celestial') { const u = getUnlockedHands(); choices.push({ kind: 'planet', id: u[Math.floor(Math.random() * u.length)].id, picked: false }); }
+        if (def.id === 'arcana') { if (Math.random() < 0.05) choices.push({ kind: 'spectral', id: 'soul', picked: false }); else choices.push({ kind: 'tarot', id: TAROT_DEFS[Math.floor(Math.random() * TAROT_DEFS.length)].id, picked: false }); }
+        else if (def.id === 'celestial') { if (Math.random() < 0.05) choices.push({ kind: 'spectral', id: 'black_hole', picked: false }); else { const u = getUnlockedHands(); choices.push({ kind: 'planet', id: u[Math.floor(Math.random() * u.length)].id, picked: false }); } }
         else if (def.id === 'buffoon') choices.push({ kind: 'joker', id: pickRandomJokerDef().id, edition: rollJokerEdition(), picked: false });
-        else if (def.id === 'spectral') { if (Math.random() < 0.05) choices.push({ kind: 'spectral', id: 'soul' }); else { const sp = SPECTRAL_DEFS.filter(s => s.id !== 'soul'); choices.push({ kind: 'spectral', id: sp[Math.floor(Math.random() * sp.length)].id }); } }
+        else if (def.id === 'spectral') { const r = Math.random(); if (r < 0.05) choices.push({ kind: 'spectral', id: 'soul', picked: false }); else if (r < 0.10) choices.push({ kind: 'spectral', id: 'black_hole', picked: false }); else { const sp = SPECTRAL_DEFS.filter(s => s.id !== 'soul' && s.id !== 'black_hole'); choices.push({ kind: 'spectral', id: sp[Math.floor(Math.random() * sp.length)].id, picked: false }); } }
         else {
           const enhPool = ['bonus', 'mult', 'wild', 'glass', 'steel', 'stone', 'gold', 'lucky'];
           const sealPool = ['red', 'gold', 'blue', 'purple'];
@@ -3069,10 +3082,11 @@
 
     function leaveShopToSelect() {
       closePopover();
-      for (const j of state.jokers) {
-        if (j.id === 'perkeo' && state.consumables.length > 0) {
+      for (let ji = 0; ji < state.jokers.length; ji++) {
+        const eff = getEffectiveJokerTarget(ji);
+        if (eff && eff.id === 'perkeo' && state.consumables.length > 0) {
           const src = state.consumables[Math.floor(Math.random() * state.consumables.length)];
-          state.consumables.push({ kind: src.kind, id: src.id, edition: 'neg' });
+          state.consumables.push({ uid: nextUid('cs'), kind: src.kind, id: src.id, edition: 'neg' });
           showToast('페르케오: 소모품 네거티브 복제!');
         }
       }
@@ -3106,8 +3120,11 @@
         } else if (id === 'soul') {
           if (state.jokers.length >= getEffectiveMaxJokers()) { showToast('조커 슬롯이 가득 찼습니다.'); return false; }
           const j = pickRandomLegendaryDef();
-          state.jokers.push({ uid: nextUid('j'), id: j.id, edition: null, val: 0, faceDown: false });
+          state.jokers.push({ uid: nextUid('j'), id: j.id, edition: null, val: 0, faceDown: false, disabled: false });
           showToast(`영혼: 전설 조커 [${j.name}] 생성!`);
+        } else if (id === 'black_hole') {
+          HAND_DEFS.forEach(h => { state.handLevels[h.id] = (state.handLevels[h.id] || 1) + 1; });
+          showToast('블랙홀: 모든 12개 포커 족보 레벨 +1!');
         }
         return true;
       }
