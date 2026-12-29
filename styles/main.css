@@ -343,7 +343,7 @@ body.crt-on::after {
   line-height: 1.1;
   color: #fff5d8;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.98), 0 0 12px rgba(0, 0, 0, 0.92), 0 0 2px #000;
 }
 .score-progress {
   margin-top: 7px;
@@ -738,28 +738,56 @@ body.crt-on::after {
 
 #fx-banner {
   position: fixed;
-  top: 22%;
+  top: 13%;
   left: 50%;
   transform: translate(-50%, -50%) scale(0.85);
   z-index: 70;
   pointer-events: none;
   opacity: 0;
-  padding: 12px 28px;
+  max-width: min(92vw, 540px);
+  padding: 10px 20px;
   border-radius: 14px;
   font-family: var(--font-display);
-  font-size: clamp(20px, 3vw, 34px);
+  font-size: clamp(15px, 2.2vw, 26px);
   font-weight: 900;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  text-align: center;
+  word-break: keep-all;
+  white-space: normal;
   color: var(--brass-100);
   background: linear-gradient(180deg, rgba(64, 24, 14, 0.96), rgba(28, 10, 6, 0.96));
   border: 2.5px solid var(--brass-500);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72), 0 0 32px rgba(242, 193, 78, 0.35);
   transition: opacity 0.22s ease, transform 0.28s var(--ease-out-back);
-  white-space: nowrap;
 }
 #fx-banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 #fx-banner.tone-boss { border-color: #ff5b66; color: #ffe1e4; background: linear-gradient(180deg, rgba(96, 16, 26, 0.96), rgba(40, 6, 12, 0.97)); }
 #fx-banner.tone-win { border-color: #7ef7bd; color: #eafff5; }
+
+/* Global phase-modal-open: hides empty hand dock on ALL viewports so Blind Select, Cash Out & Shop never clip */
+.run-scene.phase-modal-open .hand-dock { display: none; }
+.run-scene.phase-modal-open .table-area { grid-template-rows: auto 1fr; }
+
+/* Inline safe action strip for Jokers & Consumables */
+.inline-action-strip {
+  position: absolute;
+  bottom: -24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  z-index: 48;
+  white-space: nowrap;
+}
+.inline-action-strip .btn-casino {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  border-radius: 7px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.7);
+}
 
 #tooltip {
   position: fixed;
@@ -792,6 +820,22 @@ body.crt-on::after {
 .tt-desc { color: rgba(243, 234, 214, 0.92); }
 .tt-meta { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(201, 162, 74, 0.25); font-size: 11.5px; color: var(--brass-300); display: flex; flex-wrap: wrap; gap: 6px; }
 .tt-tag { padding: 1px 6px; border-radius: 5px; background: rgba(255, 255, 255, 0.1); color: #f6e7c2; }
+
+/* ── Short-height Laptops / Desktops (e.g. 1280×720, 1366×768) ───────────── */
+@media (max-height: 820px) and (min-width: 1025px) {
+  .run-scene { padding: 8px; gap: 8px; }
+  .sidebar { padding: 9px; gap: 6px; }
+  .blind-plaque, .score-box, .eq-box { padding: 7px 9px; }
+  .blind-goal-val { font-size: 18px; }
+  .score-val { font-size: 24px; }
+  .eq-pill { font-size: 22px; padding: 6px 4px; }
+  .stat-tile { padding: 5px 6px; }
+  .stat-v { font-size: 19px; }
+  .sidebar-meta { padding: 6px 8px; gap: 3px; font-size: 11px; }
+  .hud-btns .btn-casino { min-height: 34px; padding: 5px 8px; font-size: 12px; }
+  .rack { min-height: 122px; padding: 6px 10px 7px; }
+  .hand-row { min-height: 140px; padding: 18px 6px 4px; }
+}
 
 /* ── Tablet Portrait & Mobile Responsive Layout ──────────────────────────── */
 @media (max-width: 1024px) {
@@ -835,14 +879,23 @@ body.crt-on::after {
   .rack { min-height: 116px; padding: 5px 8px 6px; }
   .hand-dock { grid-template-columns: 1fr; gap: 6px; }
   .deck-pile { display: none; }
-  .hand-row { min-height: 126px; padding: 14px 2px 4px; }
+  .hand-row { min-height: 126px; padding: 18px 2px 4px; }
   .action-bar { gap: 6px; }
   .action-bar .btn-play { min-width: 116px; font-size: 14px; padding: 10px 14px; }
   .action-bar .btn-discard { min-width: 100px; font-size: 13px; padding: 10px 12px; }
   .action-bar .btn-sort { min-width: 66px; font-size: 12px; padding: 9px 10px; }
 }
 
+@media (max-width: 760px) {
+  .kb-hint { display: none; }
+}
+
+@media (max-width: 680px) {
+  .rack-hint { display: none; }
+}
+
 @media (max-width: 560px) {
+  #fx-banner { top: 52%; max-width: 90vw; font-size: 16px; padding: 9px 16px; }
   .sidebar {
     grid-template-columns: 1fr 1fr;
     gap: 4px;
@@ -863,25 +916,22 @@ body.crt-on::after {
   .hud-btns { grid-column: 1 / -1; grid-template-columns: 1fr 1fr 1fr; }
   .hud-btns .span-2 { display: inline-flex; grid-column: auto; }
   .hud-btns .btn-casino { min-height: 32px; font-size: 11px; }
-  .top-racks { grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.9fr); gap: 5px; }
-  .rack { min-height: 76px; padding: 4px 5px; min-width: 0; overflow: hidden; }
-  .rack-cards { justify-content: flex-start; gap: 4px; }
-  .rack-head { font-size: 9.5px; margin-bottom: 2px; }
-  .rack-head span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top-racks { grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.85fr); gap: 5px; }
+  .rack { min-height: 76px; padding: 4px 5px; min-width: 0; overflow: visible; }
+  .rack-cards { justify-content: flex-start; gap: 3px; overflow: visible; }
+  .rack-head { font-size: 10px; margin-bottom: 2px; }
+  .rack-head span { white-space: nowrap; }
+  .rack-empty { font-size: 10.5px; word-break: keep-all; text-align: center; line-height: 1.3; }
   .table-area, .hand-dock, .hand-main, .center-stage { min-width: 0; max-width: 100%; }
-  .hand-row { min-height: 98px; padding: 14px 4px 4px; overflow: hidden; }
-  .hand-row .card-wrap { width: 58px; height: 82px; }
-  .hand-row .card-wrap + .card-wrap { margin-left: -16px !important; }
+  .hand-row { min-height: 98px; padding: 20px 4px 4px; overflow: visible; }
   .play-hint { font-size: 11.5px; line-height: 1.35; padding: 0 8px; }
   .action-bar { flex-wrap: nowrap; gap: 4px; width: 100%; }
   .action-bar .btn-casino { min-width: 0; min-height: 38px; padding: 7px 4px; font-size: 11px; border-radius: 9px; }
   .action-bar .btn-play { flex: 1.35; }
   .action-bar .btn-discard { flex: 1.1; }
   .action-bar .btn-sort { flex: 0.7; }
-  .run-scene.phase-modal-open .hand-dock { display: none; }
-  .run-scene.phase-modal-open .table-area { grid-template-rows: auto 1fr; }
   #phase-panel { padding: 6px; align-items: flex-start; overflow-x: hidden; }
   .phase-surface { max-width: 100%; min-width: 0; overflow-x: hidden; }
   .phase-header .btn-casino { min-height: 34px; padding: 6px 10px; font-size: 12px; }
-  .shop-slot .card-wrap { width: 78px; height: 110px; }
+  .shop-slot .card-wrap { width: 66px; height: 92px; }
 }

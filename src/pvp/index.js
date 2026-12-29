@@ -10,7 +10,7 @@
  */
 import { DATA, getView, PVP } from '../core/index.js';
 import { buildTooltipData } from '../render/cardView.js';
-import { playEvents, showBanner } from '../render/director.js';
+import { hideBanner, playEvents, showBanner } from '../render/director.js';
 import { formatActionError } from '../main.js';
 import {
   applySparringAction, createSparringMatch, pvpClient, summarizeLocalPlayer
@@ -601,6 +601,7 @@ export function startPvpSession(app, config) {
       if (key && key === lastShownSdKey && !sd.matchOver) return;
       lastShownSdKey = key;
       awaitingShowdownAck = true;
+      hideBanner();
 
       const uid = myUid();
       const oid = getOppUid();
@@ -695,6 +696,7 @@ export function startPvpSession(app, config) {
 
       root.querySelector('#pvp-sd-next')?.addEventListener('click', () => {
         sfx('coin_shower');
+        hideBanner();
         awaitingShowdownAck = false;
         root.innerHTML = '';
         syncTable({ deal: false });

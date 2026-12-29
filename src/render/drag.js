@@ -60,8 +60,9 @@ export function enableRowDragReorder(containerEl, idAttr, onReorder) {
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
       if (!dragging) {
-        // Require a mostly-horizontal intent so vertical page scrolls still work on touch
-        if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 0.9) return;
+        const thresh = e.pointerType === 'touch' ? 28 : 24;
+        // Require a deliberate horizontal drag so rapid clicks & touch vertical scroll stay crisp
+        if (Math.abs(dx) < thresh || Math.abs(dx) < Math.abs(dy) * 1.35) return;
         dragging = true;
         el.dataset.wasDragged = '1';
         el.classList.add('dragging');

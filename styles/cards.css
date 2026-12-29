@@ -18,12 +18,12 @@
   cursor: pointer;
   touch-action: pan-y;
   will-change: transform;
-  transform: translate3d(0, calc(var(--lift-y) + var(--idle-y)), 0) rotate(calc(var(--fan-rot) + var(--idle-rot))) scale(var(--card-scale));
-  transition: transform 0.22s var(--ease-out-back), filter 0.18s ease, opacity 0.22s ease, z-index 0s;
+  transform: translate3d(0, var(--lift-y), 0) rotate(var(--fan-rot)) scale(var(--card-scale));
+  transition: transform 0.15s cubic-bezier(0.2, 1.35, 0.35, 1), filter 0.15s ease, opacity 0.18s ease;
 }
 
 .card-wrap.drag-sibling {
-  transition: transform 0.22s var(--ease-out-back), translate 210ms cubic-bezier(.2,1.35,.35,1), filter 0.18s ease, opacity 0.22s ease;
+  transition: transform 0.15s cubic-bezier(0.2, 1.35, 0.35, 1), translate 210ms cubic-bezier(.2,1.35,.35,1), filter 0.15s ease, opacity 0.18s ease;
 }
 
 #motion-layer {
@@ -51,31 +51,70 @@
   .rack-cards .card-wrap { width: 102px; height: 144px; }
   .play-cards-row .card-wrap { width: 124px; height: 174px; }
 }
+@media (max-height: 820px) and (min-width: 1025px) {
+  .rack-cards .card-wrap { width: 78px; height: 110px; }
+  .hand-row .card-wrap { width: 92px; height: 130px; }
+  .play-cards-row .card-wrap { width: 96px; height: 136px; }
+}
 @media (max-width: 1024px) {
   .rack-cards .card-wrap { width: 68px; height: 96px; }
   .hand-row .card-wrap { width: 78px; height: 110px; }
   .play-cards-row .card-wrap { width: 82px; height: 116px; }
 }
 @media (max-width: 560px) {
-  .rack-cards .card-wrap { width: 58px; height: 82px; }
-  .hand-row .card-wrap { width: 66px; height: 93px; }
-  .play-cards-row .card-wrap { width: 68px; height: 96px; }
+  .rack-cards .card-wrap { width: 50px; height: 70px; }
+  .hand-row .card-wrap { width: 56px; height: 80px; }
+  .play-cards-row .card-wrap { width: 64px; height: 90px; }
 }
 
-.card-wrap:hover {
-  z-index: 25;
-  --lift-y: -18px;
-  --card-scale: 1.07;
+/* Mouse-only hover: subtle preview lift, never breaks left-to-right hand z-order */
+@media (hover: hover) and (pointer: fine) {
+  .card-wrap:not(.selected):not(.just-deselected):hover {
+    --lift-y: -6px;
+    --card-scale: 1.02;
+  }
+  .rack-cards .card-wrap:hover,
+  .shop-slot .card-wrap:hover,
+  .pack-choice .card-wrap:hover,
+  .collection-grid .card-wrap:hover {
+    z-index: 15;
+  }
+  .card-wrap:hover .card-glare { opacity: 0.72; }
 }
+
+/* Selected cards clearly pop up while preserving natural hand z-order */
 .card-wrap.selected {
-  z-index: 20;
-  --lift-y: -30px;
+  --lift-y: -34px;
+  --card-scale: 1.04;
 }
 .card-wrap.selected .card-inner {
   box-shadow:
     0 0 0 2.5px #f7e7b4,
-    0 0 20px rgba(242, 193, 78, 0.55),
-    0 22px 30px rgba(0, 0, 0, 0.55);
+    0 0 20px rgba(242, 193, 78, 0.58),
+    0 22px 30px rgba(0, 0, 0, 0.58);
+}
+.hand-row .card-wrap.selected::after {
+  content: '선택';
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #f8df94, #c68d22);
+  color: #1d1006;
+  border: 1px solid #fff6d2;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.6);
+  z-index: 8;
+}
+.card-wrap.just-deselected:not(.selected) {
+  --lift-y: 0px !important;
+  --card-scale: 1 !important;
 }
 .card-wrap.forced {
   --lift-y: -26px;
@@ -104,19 +143,20 @@
   animation: cardScorePop 0.34s var(--ease-out-back);
 }
 @keyframes cardScorePop {
-  0% { transform: translate3d(0, calc(var(--lift-y) + var(--idle-y)), 0) rotate(calc(var(--fan-rot) + var(--idle-rot))) scale(1); }
-  40% { transform: translate3d(0, calc(var(--lift-y) - 18px), 0) rotate(calc(var(--fan-rot) + 5deg)) scale(1.22); }
-  100% { transform: translate3d(0, calc(var(--lift-y) + var(--idle-y)), 0) rotate(calc(var(--fan-rot) + var(--idle-rot))) scale(1); }
+  0% { transform: translate3d(0, var(--lift-y), 0) rotate(var(--fan-rot)) scale(1); }
+  40% { transform: translate3d(0, calc(var(--lift-y) - 18px), 0) rotate(calc(var(--fan-rot) + 4deg)) scale(1.2); }
+  100% { transform: translate3d(0, var(--lift-y), 0) rotate(var(--fan-rot)) scale(1); }
 }
 
+/* 60fps idle breathing sway & 3D tilt live on .card-inner with NO transform transition */
 .card-inner {
   position: relative;
   width: 100%;
   height: 100%;
   border-radius: var(--radius-card);
-  transform: rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+  transform: translate3d(0, var(--idle-y), 0) rotate(var(--idle-rot)) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
   transform-style: preserve-3d;
-  transition: box-shadow 0.2s ease;
+  transition: box-shadow 0.16s ease;
   box-shadow: var(--shadow-card);
   overflow: hidden;
   background: var(--ivory);
@@ -141,7 +181,6 @@
   transition: opacity 0.16s ease;
   z-index: 6;
 }
-.card-wrap:hover .card-glare { opacity: 0.72; }
 
 /* ── Procedural Vintage Art Cards (Jokers without WebP, Tarots, Planets, Spectrals, Vouchers, Packs) ── */
 .card-art-frame {

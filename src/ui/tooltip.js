@@ -1,20 +1,38 @@
 /**
  * ROYAL FLUSH — Viewport-Clamped Rich Luxury Casino Tooltip
+ * Supports mouse hover and touch tap-to-inspect toggle with outside-tap dismissal.
  */
 import { escapeHtml, renderMarkup } from './markup.js';
 
 let el = null;
 let hideTimer = null;
+let currentTargetEl = null;
+let dismissBound = false;
 
 function ensureEl() {
   if (!el) el = document.getElementById('tooltip');
+  if (!dismissBound && typeof document !== 'undefined') {
+    dismissBound = true;
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target.closest?.('.inline-action-strip')) return;
+      if (!e.target.closest?.('.card-wrap')) {
+        hideTooltipNow();
+        document.querySelectorAll('.inline-action-strip').forEach(s => s.remove());
+      }
+    });
+  }
   return el;
 }
 
-export function showTooltip({ name, badge, badgeColor, desc, tags = [], meta = '' }, targetEl) {
+export function showTooltip({ name, badge, badgeColor, desc, tags = [], meta = '' }, targetEl, opts = {}) {
   const node = ensureEl();
   if (!node || !targetEl) return;
+  if (opts.toggle && currentTargetEl === targetEl && node.classList.contains('visible')) {
+    hideTooltipNow();
+    return;
+  }
   clearTimeout(hideTimer);
+  currentTargetEl = targetEl;
 
   const badgeHtml = badge
     ? `<span class="tt-badge" style="background:${escapeHtml(badgeColor || '#5a2c1a')}">${escapeHtml(badge)}</span>`
@@ -58,6 +76,7 @@ export function hideTooltip() {
   hideTimer = setTimeout(() => {
     node.classList.remove('visible');
     node.setAttribute('aria-hidden', 'true');
+    currentTargetEl = null;
   }, 60);
 }
 
@@ -67,4 +86,5 @@ export function hideTooltipNow() {
   clearTimeout(hideTimer);
   node.classList.remove('visible');
   node.setAttribute('aria-hidden', 'true');
+  currentTargetEl = null;
 }

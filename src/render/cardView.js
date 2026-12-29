@@ -109,11 +109,12 @@ export function buildTooltipData(kind, model, state) {
 
 export function attachCardTiltAndTooltip(wrap, kind, model, state, opts = {}) {
   registerCardSpring(wrap, {
-    ampY: opts.noSway ? 0 : (kind === 'playing' ? 2.2 : 1.6),
-    ampRot: opts.noSway ? 0 : (kind === 'playing' ? 0.85 : 0.45)
+    ampY: opts.noSway ? 0 : (kind === 'playing' ? 1.8 : 1.3),
+    ampRot: opts.noSway ? 0 : (kind === 'playing' ? 0.6 : 0.35)
   });
 
   wrap.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
     const rect = wrap.getBoundingClientRect();
     const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
@@ -122,15 +123,25 @@ export function attachCardTiltAndTooltip(wrap, kind, model, state, opts = {}) {
     setCardTiltTarget(wrap, (0.5 - py) * 18, (px - 0.5) * 18);
   });
 
-  wrap.addEventListener('pointerenter', () => {
+  wrap.addEventListener('pointerenter', (e) => {
+    if (e.pointerType !== 'mouse') return;
     if (!opts.silentHover) sfx('card_hover', { x: wrap.getBoundingClientRect().left / Math.max(1, window.innerWidth) });
     if (!opts.noTooltip) showTooltip(buildTooltipData(kind, model, state), wrap);
   });
 
-  wrap.addEventListener('pointerleave', () => {
+  wrap.addEventListener('pointerleave', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    wrap.classList.remove('just-deselected');
     clearCardTiltTarget(wrap);
     hideTooltip();
   });
+
+  if (kind !== 'playing' && !opts.noTooltip) {
+    wrap.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'mouse' || wrap.dataset.wasDragged) return;
+      showTooltip(buildTooltipData(kind, model, state), wrap, { toggle: true });
+    });
+  }
 }
 
 export function createCardElement(kind, model, state = null, opts = {}) {

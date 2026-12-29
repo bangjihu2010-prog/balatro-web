@@ -23,11 +23,16 @@ export function spawnPopup(targetEl, text, kind = 'chips') {
     ? targetEl.getBoundingClientRect()
     : { left: window.innerWidth / 2, top: window.innerHeight * 0.42, width: 0, height: 0 };
 
+  const rawX = r.left + r.width / 2 + (Math.random() - 0.5) * 16;
+  const rawY = r.top + r.height * 0.35;
+  const left = Math.max(58, Math.min(window.innerWidth - 58, rawX));
+  const top = Math.max(44, Math.min(window.innerHeight - 44, rawY));
+
   const div = document.createElement('div');
   div.className = `score-popup ${kind}`;
   div.textContent = text;
-  div.style.left = `${Math.round(r.left + r.width / 2 + (Math.random() - 0.5) * 18)}px`;
-  div.style.top = `${Math.round(r.top + r.height * 0.35)}px`;
+  div.style.left = `${Math.round(left)}px`;
+  div.style.top = `${Math.round(top)}px`;
   host.appendChild(div);
   setTimeout(() => div.remove(), 960);
 }
@@ -40,6 +45,12 @@ export function showBanner(text, tone = 'info', ms = 1400) {
   b.textContent = text;
   b.className = `show tone-${tone}`;
   bannerTimer = setTimeout(() => { b.className = ''; }, ms);
+}
+
+export function hideBanner() {
+  const b = document.getElementById('fx-banner');
+  clearTimeout(bannerTimer);
+  if (b) b.className = '';
 }
 
 function findCardEl(src) {

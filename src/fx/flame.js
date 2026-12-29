@@ -45,7 +45,7 @@ export class FlameFX {
         if (e.canvas.style.opacity !== '0') e.canvas.style.opacity = '0';
         continue;
       }
-      e.canvas.style.opacity = String(Math.min(1, e.cur * 1.15));
+      e.canvas.style.opacity = String(Math.min(0.62, e.cur * 0.72));
       this.drawFlame(e);
     }
   }

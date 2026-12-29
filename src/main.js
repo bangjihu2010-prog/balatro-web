@@ -14,10 +14,10 @@ import { loadArtManifest } from './render/cardArt.js';
 import { createCardElement } from './render/cardView.js';
 import { initCardSprings } from './render/spring.js';
 import { captureMotion, flipChildren, playMotion, rectOf, setMotionSpeed, springFrom, waitMs } from './render/motion.js';
-import { playEvents, showBanner } from './render/director.js';
+import { playEvents, showBanner, hideBanner } from './render/director.js';
 import { renderTitle } from './ui/screens/title.js';
 import { renderSetup } from './ui/screens/setup.js';
-import { renderRunScene, syncSelectionUI } from './ui/runScene.js';
+import { layoutHandFan, renderRunScene, syncSelectionUI } from './ui/runScene.js';
 import {
   closeModal, openCollectionModal, openGameOverModal, openOptionsModal, openRunInfoModal
 } from './ui/panels/modals.js';
@@ -226,6 +226,7 @@ const app = {
       }
       this.selectedIds.splice(idx, 1);
       audio.sfx('card_deselect');
+      syncSelectionUI(this, { deselectedId: cid });
     } else {
       if (this.selectedIds.length >= 5) {
         audio.sfx('error');
@@ -233,8 +234,8 @@ const app = {
       }
       this.selectedIds.push(cid);
       audio.sfx('card_select', { pitch: 0.92 + this.selectedIds.length * 0.08 });
+      syncSelectionUI(this, { selectedId: cid });
     }
-    syncSelectionUI(this);
   },
 
   async playSelected() {
@@ -331,6 +332,9 @@ const app = {
       await playEvents(res.events, { speed: this.options.speed, refs: this.hudRefs });
 
       if (res.state.phase !== 'pack') this._openedPackSig = null;
+      if (res.state.phase !== prevState.phase && ['shop', 'blindSelect', 'roundWon'].includes(res.state.phase)) {
+        hideBanner();
+      }
       this.state = res.state;
       this.view = getView(this.state);
       this.selectedIds = [];
@@ -354,6 +358,7 @@ const app = {
 
   go(screenId) {
     closeModal();
+    hideBanner();
     this.screen = screenId;
     this.syncAtmosphere();
     this.render({ deal: screenId === 'run' });
@@ -390,6 +395,14 @@ const app = {
     }
   }
 };
+
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    layoutHandFan(document.getElementById('hand-row'));
+  }, 60);
+});
 
 // Keyboard shortcuts (PC)
 window.addEventListener('keydown', (e) => {

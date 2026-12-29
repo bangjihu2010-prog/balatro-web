@@ -3,12 +3,13 @@
  * Houses Sidebar/Topbar HUD, Joker & Consumable racks, Play Area, #phase-panel,
  * Hand Fan with drag-reorder, Action Bar, Deck Pile & Keyboard Shortcuts.
  */
-import { DATA, previewHand } from '../core/index.js';
-import { createCardElement } from '../render/cardView.js';
+import { DATA, getConsumableDef, previewHand } from '../core/index.js';
+import { buildTooltipData, createCardElement } from '../render/cardView.js';
 import { createBlindChipSvg, createBossMedallionSvg } from '../render/cardArt.js';
 import { enableRowDragReorder } from '../render/drag.js';
 import { formatMoney, formatMult, formatNumber } from './format.js';
 import { renderMarkup } from './markup.js';
+import { hideTooltipNow, showTooltip } from './tooltip.js';
 import { renderBlindSelectPanel } from './panels/blindSelect.js';
 import { renderCashOutPanel } from './panels/cashOut.js';
 import { renderShopPanel } from './panels/shop.js';
@@ -107,7 +108,7 @@ export function renderRunScene(container, app) {
         <div class="top-racks">
           <section class="rack velvet-inset" aria-label="조커 슬롯">
             <div class="rack-head">
-              <span>조커 (드래그로 순서 변경)</span>
+              <span>조커<span class="rack-hint"> (드래그: 순서 · 클릭: 판매)</span></span>
               <span>${state.jokers.length} / ${view.jokerSlots}</span>
             </div>
             <div class="rack-cards" id="joker-rack">
@@ -117,7 +118,7 @@ export function renderRunScene(container, app) {
 
           <section class="rack velvet-inset" aria-label="소모품 슬롯">
             <div class="rack-head">
-              <span>소모품 (클릭: 사용/판매)</span>
+              <span>소모품<span class="rack-hint"> (클릭: 사용/판매)</span></span>
               <span>${state.consumables.length} / ${view.consumableSlots}</span>
             </div>
             <div class="rack-cards" id="cons-rack">
@@ -132,7 +133,7 @@ export function renderRunScene(container, app) {
             <div class="play-cards-row" id="play-cards-row"></div>
             <div class="play-hint" id="play-hint">
               ${state.phase === 'playing'
-                ? '카드를 최대 <strong>5장</strong> 선택해 핸드를 플레이하거나 버리세요 (단축키: 1-8, Enter, D, S)'
+                ? '카드를 최대 <strong>5장</strong> 선택해 플레이하거나 버리세요<span class="kb-hint"> (단축키: 1-8, Enter, D, S)</span>'
                 : ''}
             </div>
           </div>
@@ -181,83 +182,109 @@ export function renderRunScene(container, app) {
   // Maintain flame proportional to score/target ratio
   fx.setFlame(app.hudRefs.scoreBoxEl, ratio >= 100 ? 0.95 : ratio / 135, { hue: ratio >= 100 ? 'gold' : 'mult' });
 
-  // Populate Jokers with drag-reorder + click sell confirmation toggle
+  // Populate Jokers with drag-reorder + safe explicit Sell strip (never sells on double-click!)
   const jRack = container.querySelector('#joker-rack');
   const sellJoker = (j) => {
     sfx('sell');
     app.selectedJokerUid = null;
+    hideTooltipNow();
     app.motionHint = { ...(app.motionHint || {}), sold: [j.uid] };
     app.dispatch({ type: 'sellJoker', uid: j.uid });
   };
-  state.jokers.forEach((j) => {
+  state.jokers.forEach((j, ji) => {
     const el = createCardElement('joker', j, state);
     el.dataset.mk = `joker:${j.uid}`;
+    if (window.innerWidth <= 560 && state.jokers.length >= 4 && ji > 0) {
+      el.style.marginLeft = state.jokers.length >= 5 ? '-9px' : '-6px';
+    }
     el.addEventListener('click', () => {
       if (el.dataset.wasDragged || app.busy) return;
-      if (j.stickers?.eternal) {
-        sfx('error');
+      const existing = el.querySelector('.inline-action-strip');
+      if (existing) {
+        existing.remove();
+        app.selectedJokerUid = null;
+        hideTooltipNow();
         return;
       }
-      if (app.selectedJokerUid === j.uid) {
-        sellJoker(j);
-      } else {
-        sfx('card_select');
-        app.selectedJokerUid = j.uid;
-        showSellStrip(el, `판매 +$${j.sellValue}`, () => sellJoker(j));
-      }
+      sfx('card_select');
+      app.selectedJokerUid = j.uid;
+      showTooltip(buildTooltipData('joker', j, state), el);
+      showCardActionStrip(el, [
+        j.stickers?.eternal
+          ? { label: '영원 (판매불가)', cls: 'btn-dark', disabled: true }
+          : { label: `판매 +$${j.sellValue}`, cls: 'btn-mult', onClick: () => sellJoker(j) }
+      ]);
     });
     jRack.appendChild(el);
   });
   enableRowDragReorder(jRack, 'data-uid', (order) => app.dispatch({ type: 'reorderJokers', order }));
 
-  // Populate Consumables with use / sell controls
+  // Populate Consumables with safe explicit Use / Sell action strip
   const cRack = container.querySelector('#cons-rack');
   state.consumables.forEach((con) => {
     const el = createCardElement(con.kind, con, state);
     el.dataset.mk = `cons:${con.uid}`;
     el.addEventListener('click', () => {
       if (app.busy) return;
-      const map = con.kind === 'tarot' ? DATA.TAROT_MAP : con.kind === 'planet' ? DATA.PLANET_MAP : DATA.SPECTRAL_MAP;
-      const def = map[con.id];
-      const need = def?.need || [0, 0];
-      const sel = app.selectedIds;
-      const okTarget = need[1] === 0 || (sel.length >= need[0] && sel.length <= need[1]);
-      if (okTarget && ['playing', 'shop', 'blindSelect', 'pack'].includes(state.phase)) {
-        sfx('level_up');
-        app.motionHint = { ...(app.motionHint || {}), used: [con.uid] };
-        app.dispatch({ type: 'useConsumable', uid: con.uid, targets: need[1] > 0 ? sel.slice() : [] });
-      } else {
-        sfx('card_select');
-        showSellStrip(el, need[1] > 0 ? `${need[0]}~${need[1]}장 선택 필요 (판매)` : '판매', () => {
-          sfx('sell');
-          app.motionHint = { ...(app.motionHint || {}), sold: [con.uid] };
-          app.dispatch({ type: 'sellConsumable', uid: con.uid });
-        });
+      const existing = el.querySelector('.inline-action-strip');
+      if (existing) {
+        existing.remove();
+        hideTooltipNow();
+        return;
       }
+      const def = getConsumableDef(con.kind, con.id);
+      const need = def?.need || [0, 0];
+      const sellVal = Math.max(1, Math.floor((def?.cost || 3) / 2));
+      const sel = app.selectedIds;
+      const phaseOk = ['playing', 'shop', 'blindSelect', 'pack'].includes(state.phase) && !(state.phase === 'shop' && need[1] > 0);
+      const targetOk = need[1] === 0 || (sel.length >= need[0] && sel.length <= need[1]);
+      const canUse = phaseOk && targetOk;
+
+      sfx('card_select');
+      showTooltip(buildTooltipData(con.kind, con, state), el);
+      showCardActionStrip(el, [
+        {
+          label: canUse ? '사용' : (need[1] > 0 ? (state.phase === 'shop' ? '전투 중 사용' : `${need[0]}~${need[1]}장 선택`) : '사용 불가'),
+          cls: 'btn-chips',
+          disabled: !canUse,
+          onClick: () => {
+            sfx('level_up');
+            hideTooltipNow();
+            app.motionHint = { ...(app.motionHint || {}), used: [con.uid] };
+            app.dispatch({ type: 'useConsumable', uid: con.uid, targets: need[1] > 0 ? app.selectedIds.slice() : [] });
+          }
+        },
+        {
+          label: `판매 +$${sellVal}`,
+          cls: 'btn-mult',
+          onClick: () => {
+            sfx('sell');
+            hideTooltipNow();
+            app.motionHint = { ...(app.motionHint || {}), sold: [con.uid] };
+            app.dispatch({ type: 'sellConsumable', uid: con.uid });
+          }
+        }
+      ]);
     });
     cRack.appendChild(el);
   });
 
-  // Populate Hand Fan
+  // Populate Hand Fan (dynamic width-fitted overlap & gentle rotation)
   const handRow = container.querySelector('#hand-row');
-  const count = activeHandIds.length;
-  const overlapPx = count > 8 ? -34 : count > 6 ? -20 : count > 4 ? -8 : 0;
-  activeHandIds.forEach((cid, i) => {
+  activeHandIds.forEach((cid) => {
     const card = state.cards[cid];
     if (!card) return;
-    const norm = count > 1 ? (i / (count - 1)) * 2 - 1 : 0;
-    const fanRot = norm * Math.min(9, count * 1.1);
     const isSel = selectedIds.includes(cid);
     const isForced = state.phase === 'playing' && state.bossState?.forcedCardId === cid;
-    const el = createCardElement('playing', card, state, { selected: isSel, forced: isForced, fanRot });
+    const el = createCardElement('playing', card, state, { selected: isSel, forced: isForced, fanRot: 0 });
     el.dataset.mk = `hand:${cid}`;
-    el.style.marginLeft = i === 0 ? '0px' : `${overlapPx}px`;
     el.addEventListener('click', () => {
       if (el.dataset.wasDragged || app.busy) return;
       app.toggleSelectCard(cid);
     });
     handRow.appendChild(el);
   });
+  layoutHandFan(handRow);
   enableRowDragReorder(handRow, 'data-card-id', (order) => app.dispatch({ type: 'reorderHand', order }));
 
   // PvP duel HUD (HP bars, opponent live board, augments) — only when a PvP session is active
@@ -297,17 +324,49 @@ export function renderRunScene(container, app) {
 }
 
 /**
- * Lightweight selection updater — toggles `.selected`, refreshes live hand preview,
- * action button states, and booster pack target buttons WITHOUT rebuilding DOM.
+ * Dynamically fits every card in #hand-row inside its visible container width
+ * with natural left-to-right z-order and gentle fan angle so hit-boxes match visuals 1:1.
  */
-export function syncSelectionUI(app) {
+export function layoutHandFan(handRow) {
+  if (!handRow) return;
+  const cards = [...handRow.querySelectorAll('.card-wrap[data-card-id]')];
+  const count = cards.length;
+  if (count === 0) return;
+
+  const isNarrow = window.innerWidth <= 560;
+  const pad = isNarrow ? 8 : 16;
+  const avail = Math.max(200, (handRow.clientWidth || window.innerWidth) - pad);
+  const cardW = cards[0].offsetWidth || (isNarrow ? 56 : 108);
+  const maxRot = isNarrow ? 2.2 : 4.5;
+  const gap = count > 1
+    ? Math.min(6, Math.max(-Math.floor(cardW * 0.56), Math.floor((avail - cardW) / (count - 1) - cardW)))
+    : 0;
+
+  cards.forEach((el, i) => {
+    const norm = count > 1 ? (i / (count - 1)) * 2 - 1 : 0;
+    const fanRot = norm * Math.min(maxRot, count * 0.55);
+    el.style.marginLeft = i === 0 ? '0px' : `${gap}px`;
+    el.style.zIndex = String(i + 1);
+    el.style.setProperty('--fan-rot', `${fanRot.toFixed(2)}deg`);
+  });
+}
+
+/**
+ * Lightweight selection updater — toggles `.selected`, manages `.just-deselected`,
+ * refreshes live hand preview, action button states, and booster pack target buttons WITHOUT rebuilding DOM.
+ */
+export function syncSelectionUI(app, { deselectedId = null, selectedId = null } = {}) {
   const { state, selectedIds } = app;
   if (!state) return;
 
-  document.querySelectorAll('.inline-sell-btn').forEach(b => b.remove());
+  document.querySelectorAll('.inline-action-strip').forEach(b => b.remove());
   const selSet = new Set(selectedIds);
   document.querySelectorAll('#hand-row .card-wrap[data-card-id]').forEach((el) => {
-    el.classList.toggle('selected', selSet.has(el.dataset.cardId));
+    const cid = el.dataset.cardId;
+    const isSel = selSet.has(cid);
+    el.classList.toggle('selected', isSel);
+    if (cid === deselectedId) el.classList.add('just-deselected');
+    else if (cid === selectedId || isSel) el.classList.remove('just-deselected');
   });
 
   if (state.phase === 'playing') {
@@ -368,17 +427,22 @@ export function syncSelectionUI(app) {
   }
 }
 
-function showSellStrip(cardEl, label, onSell) {
-  document.querySelectorAll('.inline-sell-btn').forEach(b => b.remove());
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'inline-sell-btn btn-casino btn-mult';
-  btn.textContent = label;
-  btn.style.cssText = 'position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);min-height:26px;padding:2px 8px;font-size:10px;border-radius:8px;z-index:45;';
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    btn.remove();
-    onSell();
+function showCardActionStrip(cardEl, actions = []) {
+  document.querySelectorAll('.inline-action-strip').forEach(b => b.remove());
+  const strip = document.createElement('div');
+  strip.className = 'inline-action-strip';
+  actions.forEach((act) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `btn-casino ${act.cls || 'btn-brass'}`;
+    btn.textContent = act.label;
+    btn.disabled = Boolean(act.disabled);
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      strip.remove();
+      if (act.onClick) act.onClick();
+    });
+    strip.appendChild(btn);
   });
-  cardEl.appendChild(btn);
+  cardEl.appendChild(strip);
 }

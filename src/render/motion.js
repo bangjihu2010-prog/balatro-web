@@ -248,31 +248,31 @@ export function playMotion(root, snap, hints = {}) {
 
     if (zone === 'hand') {
       if (hints.deal === false) return;
-      const delay = dealIdx * 62;
+      const delay = dealIdx * 34;
       springFrom(el, {
         x: deckRect.cx - cx,
         y: deckRect.cy - cy,
-        scale: Math.max(0.45, deckRect.w / Math.max(1, w)) * 0.9,
-        rotate: -14 + dealIdx * 2,
+        scale: Math.max(0.55, deckRect.w / Math.max(1, w)) * 0.92,
+        rotate: -10 + dealIdx * 1.5,
         opacity: 0
-      }, { delay, stiffness: 170, damping: 17 });
+      }, { delay, stiffness: 260, damping: 23 });
       if (!hints.quietDeal) {
-        const pitch = 0.92 + dealIdx * 0.05;
+        const pitch = 0.94 + dealIdx * 0.04;
         setTimeout(() => sfx('card_deal', { pitch, x: cx / Math.max(1, window.innerWidth) }), delay / speedFactor);
       }
       dealIdx += 1;
     } else if ((zone === 'joker' || zone === 'cons') && hints.flyFrom && !flyFromConsumed) {
       flyFromConsumed = true;
       const f = hints.flyFrom;
-      springFrom(el, { x: f.cx - cx, y: f.cy - cy, scale: f.w / Math.max(1, w), rotate: 10 }, { stiffness: 150, damping: 15 });
+      springFrom(el, { x: f.cx - cx, y: f.cy - cy, scale: f.w / Math.max(1, w), rotate: 10 }, { stiffness: 190, damping: 18 });
       setTimeout(() => {
         const rr = el.getBoundingClientRect();
         fx.burst(rr.left + rr.width / 2, rr.top + rr.height / 2, zone === 'joker' ? 'confetti' : 'xmult', 14);
-      }, 380 / speedFactor);
+      }, 320 / speedFactor);
     } else if (zone === 'joker' || zone === 'cons') {
-      springFrom(el, { scale: 0.35, rotate: -8, opacity: 0 }, { stiffness: 190, damping: 14 });
+      springFrom(el, { scale: 0.55, rotate: -6, opacity: 0 }, { stiffness: 230, damping: 19 });
     } else if (zone === 'shop') {
-      springFrom(el, { y: -28, scale: 0.82, rotateY: 92, opacity: 0 }, { delay: shopIdx * 70, stiffness: 160, damping: 15 });
+      springFrom(el, { y: -18, scale: 0.9, opacity: 0 }, { delay: shopIdx * 42, stiffness: 240, damping: 22 });
       shopIdx += 1;
     }
   });

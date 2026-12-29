@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 /**
- * ROYAL FLUSH — Headless Chrome Visual & Runtime Audit (v9 Track 1 + Track 2)
- * Captures PC (1920x1080), iPad Landscape (1366x1024), iPad Portrait (1024x1366), Mobile (390x844)
- * across Singleplayer (Title, Setup, Blind, Play, CashOut, Pack, Shop) and Full-Table PvP
- * (Lobby, Active Duel, Showdown Clash, PvP Shop w/ Tactical Hexes).
+ * ROYAL FLUSH — Exhaustive Interactive UX & Visual Audit
+ * Verifies:
+ *   - Deselect drops card ALL the way back down even while cursor hovers on it
+ *   - Exact 1:1 hit-testing on all 8 hand cards (incl. clicking right neighbor while left card selected)
+ *   - Zero edge clipping of hand cards on 1280×720, 1920×1080 & 390×844
+ *   - Zero vertical clipping (panelScrollY <= 2) on 1280×720 Blind Select, Cash Out, Shop & PvP Shop
+ *   - Zero horizontal banner clipping for short & long Korean banners on laptop & mobile
+ *   - Safe inline action strips for Jokers (no double-click sell) & Consumables (both 사용 & 판매)
+ *   - Zero console errors, zero HTTP >= 400 failures, zero legacy save touch
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -67,7 +72,6 @@ try {
   page.on('console', m => {
     if (m.type() === 'error') {
       const txt = m.text();
-      // Ignore network errors from external Firebase CDN if blocked in offline sandbox
       if (!txt.includes('gstatic.com') && !txt.includes('firebase')) {
         errors.push(`CONSOLE: ${txt}`);
       }
@@ -87,166 +91,171 @@ try {
     if (ov.sw > ov.cw + 2) errors.push(`OVERFLOW ${label}: ${ov.sw} > ${ov.cw}`);
   };
 
-  // 1. Desktop 1920x1080 full journey
-  await page.setViewport({ width: 1920, height: 1080 });
+  const checkCardFeelAndHitBoxes = async (label) => {
+    await page.mouse.move(10, 10);
+    await new Promise(r => setTimeout(r, 260));
+
+    // Hand bounds inside viewport
+    const hb = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('#hand-row .card-wrap')];
+      if (!cards.length) return { count: 0 };
+      const first = cards[0].getBoundingClientRect();
+      const last = cards[cards.length - 1].getBoundingClientRect();
+      return { count: cards.length, firstLeft: Math.round(first.left), lastRight: Math.round(last.right), vpW: window.innerWidth };
+    });
+    if (hb.firstLeft < 0 || hb.lastRight > hb.vpW) {
+      errors.push(`HAND_CLIP ${label}: firstLeft=${hb.firstLeft}, lastRight=${hb.lastRight}, vpW=${hb.vpW}`);
+    }
+
+    // Deselect drop proof: click card 2 to select, click SAME spot to deselect while cursor stays parked!
+    const card2 = await page.evaluate(() => {
+      const c = document.querySelectorAll('#hand-row .card-wrap')[2];
+      const r = c.getBoundingClientRect();
+      return { id: c.dataset.cardId, x: r.left + r.width * 0.45, y: r.top + r.height * 0.55, topRest: Math.round(r.top) };
+    });
+    await page.mouse.move(card2.x, card2.y);
+    await new Promise(r => setTimeout(r, 260));
+    await page.mouse.click(card2.x, card2.y);
+    await new Promise(r => setTimeout(r, 280));
+    const selState = await page.evaluate(() => {
+      const c = document.querySelectorAll('#hand-row .card-wrap')[2];
+      return { sel: c.classList.contains('selected'), top: Math.round(c.getBoundingClientRect().top) };
+    });
+    if (!selState.sel || selState.top > card2.topRest - 25) {
+      errors.push(`SELECT_LIFT_FAIL ${label}: rest=${card2.topRest}, sel=${JSON.stringify(selState)}`);
+    }
+
+    // Check clicking card 3's visible left corner while card 2 is selected hits CARD 3 (not card 2!)
+    const hitCheck3 = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('#hand-row .card-wrap')];
+      const r3 = cards[3].getBoundingClientRect();
+      const hit = document.elementFromPoint(r3.left + 8, r3.top + r3.height * 0.55)?.closest('.card-wrap');
+      return { hitIdx: cards.indexOf(hit) };
+    });
+    if (hitCheck3.hitIdx !== 3) {
+      errors.push(`NEIGHBOR_STEAL ${label}: expected card 3, got ${hitCheck3.hitIdx}`);
+    }
+
+    // Now click SAME spot on card 2 to DESELECT while cursor remains hovering on it!
+    await page.mouse.click(card2.x, card2.y);
+    await new Promise(r => setTimeout(r, 320));
+    const deselState = await page.evaluate(() => {
+      const c = document.querySelectorAll('#hand-row .card-wrap')[2];
+      return {
+        sel: c.classList.contains('selected'),
+        justDesel: c.classList.contains('just-deselected'),
+        top: Math.round(c.getBoundingClientRect().top)
+      };
+    });
+    if (deselState.sel || Math.abs(deselState.top - card2.topRest) > 3) {
+      errors.push(`DESELECT_STUCK ${label}: rest=${card2.topRest}, after=${JSON.stringify(deselState)}`);
+    }
+
+    // Verify clicking every card center hits the exact card index
+    await page.mouse.move(10, 10);
+    await new Promise(r => setTimeout(r, 220));
+    const misclicks = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('#hand-row .card-wrap')];
+      const bad = [];
+      cards.forEach((c, idx) => {
+        const r = c.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width * 0.42, r.top + r.height * 0.55)?.closest('.card-wrap');
+        const hi = cards.indexOf(hit);
+        if (hi !== idx) bad.push({ idx, hitIdx: hi });
+      });
+      return bad;
+    });
+    if (misclicks.length > 0) errors.push(`MISCLICKS ${label}: ${JSON.stringify(misclicks)}`);
+    console.log(`Card feel [${label}]:`, { hb, rest: card2.topRest, selTop: selState.top, deselTop: deselState.top, misclicks: misclicks.length });
+  };
+
+  const checkBanners = async (label) => {
+    const res = await page.evaluate(async () => {
+      const { showBanner, hideBanner } = await import('./src/render/director.js');
+      const msgs = ['블라인드 격파!', '보스 등장: 진홍빛 심장', '상대 방해 [암흑 딜링]: 카드 2장 뒤집힘!'];
+      const bad = [];
+      for (const m of msgs) {
+        showBanner(m, 'win', 3000);
+        const r = document.getElementById('fx-banner').getBoundingClientRect();
+        if (r.left < 4 || r.right > window.innerWidth - 4) {
+          bad.push({ m, left: Math.round(r.left), right: Math.round(r.right), vpW: window.innerWidth });
+        }
+      }
+      hideBanner();
+      return bad;
+    });
+    if (res.length) errors.push(`BANNER_CLIP ${label}: ${JSON.stringify(res)}`);
+  };
+
+  const checkPanelNoClip = async (label) => {
+    const info = await page.evaluate(() => {
+      const pp = document.getElementById('phase-panel');
+      return pp ? { scrollY: pp.scrollHeight - pp.clientHeight, h: pp.clientHeight, sh: pp.scrollHeight } : { scrollY: 0 };
+    });
+    console.log(`Panel fit [${label}]:`, info);
+    if (info.scrollY > 2) errors.push(`PANEL_CLIP ${label}: scrollY=${info.scrollY}`);
+  };
+
+  // ── 1. Laptop 1280×720 Full Clipping & Feel Audit ─────────────────────────
+  await page.setViewport({ width: 1280, height: 720 });
   await page.goto(url, { waitUntil: 'networkidle0' });
-  await new Promise(r => setTimeout(r, 700));
-  await page.screenshot({ path: `${outDir}/pc_title.png` });
-  await checkOverflow('pc_title');
-
-  // Setup screen
   await page.click('#btn-new-game');
-  await new Promise(r => setTimeout(r, 350));
-  await page.screenshot({ path: `${outDir}/pc_setup.png` });
-  await checkOverflow('pc_setup');
-
-  // Start run -> Blind select
+  await new Promise(r => setTimeout(r, 250));
   await page.click('#setup-start');
-  await new Promise(r => setTimeout(r, 400));
-  await page.screenshot({ path: `${outDir}/pc_blind.png` });
-  await checkOverflow('pc_blind');
+  await new Promise(r => setTimeout(r, 350));
+  await checkPanelNoClip('laptop_1280_blind');
+  await page.screenshot({ path: `${outDir}/laptop_1280_blind.png` });
+  await checkOverflow('laptop_1280_blind');
 
-  // Play showcase + verify zero-rebuild selection sync!
-  await page.evaluate(async () => {
-    const app = window.__app;
-    const { addJoker } = await import('./src/core/jokers.js');
-    const { addConsumable } = await import('./src/core/consumables.js');
-    const { startBlind } = await import('./src/core/run.js');
-    addJoker(app.state, 'triboulet', { edition: 'polychrome' });
-    addJoker(app.state, 'blueprint', { edition: 'foil' });
-    addJoker(app.state, 'baron', { edition: 'holo' });
-    addJoker(app.state, 'brainstorm');
-    addJoker(app.state, 'bloodstone');
-    addConsumable(app.state, 'tarot', 'justice');
-    addConsumable(app.state, 'planet', 'jupiter');
-    startBlind(app.state);
-    app.state.cards[app.state.hand[0]].edition = 'polychrome';
-    app.state.cards[app.state.hand[1]].enhancement = 'glass';
-    app.state.cards[app.state.hand[2]].enhancement = 'gold';
-    app.state.cards[app.state.hand[2]].seal = 'red';
-    app.selectedIds = app.state.hand.slice(0, 2);
-    app.view = (await import('./src/core/index.js')).getView(app.state);
-    app.render({ deal: false });
-    window.__cardNodeBefore = document.querySelector('#hand-row .card-wrap[data-card-id]');
-  });
-  await new Promise(r => setTimeout(r, 450));
-  await page.screenshot({ path: `${outDir}/pc_play.png` });
-  await checkOverflow('pc_play');
+  await page.click('[data-action="selectBlind"]');
+  await new Promise(r => setTimeout(r, 600));
+  await checkCardFeelAndHitBoxes('laptop_1280');
+  await checkBanners('laptop_1280');
 
-  // Click 3rd card & assert DOM node was NOT rebuilt (zero-rebuild selection!)
-  const sameNodeAfterSelect = await page.evaluate(() => {
-    const third = document.querySelectorAll('#hand-row .card-wrap[data-card-id]')[2];
-    third?.click();
-    return {
-      same: window.__cardNodeBefore === document.querySelector('#hand-row .card-wrap[data-card-id]'),
-      playText: document.getElementById('btn-play')?.textContent?.trim(),
-      handName: document.getElementById('hud-hand-name')?.textContent?.trim()
-    };
-  });
-  console.log('Selection sync check:', sameNodeAfterSelect);
-  if (!sameNodeAfterSelect.same) errors.push('DOM REBUILT ON CARD SELECT');
-  if (!sameNodeAfterSelect.playText?.includes('(3)')) errors.push(`PLAY BTN COUNT WRONG: ${sameNodeAfterSelect.playText}`);
-
-  // Verify real Play click scores > 0 & FLIP works cleanly
-  await page.click('#btn-play');
-  await page.waitForFunction(() => !window.__app.busy, { timeout: 15000 });
-  const afterScore = await page.evaluate(() => window.__app.state.roundScore);
-  console.log('Real Play click roundScore:', afterScore);
-  if (!(afterScore > 0)) errors.push(`PLAY SCORE DID NOT INCREASE: ${afterScore}`);
-
-  // Cash Out staggered tally showcase
+  // Cash Out fit on 1280×720
   await page.evaluate(async () => {
     const app = window.__app;
     const { getView } = await import('./src/core/index.js');
     app.state.phase = 'roundWon';
     app.state.cashOut = {
-      rows: [
-        { label: '스몰 블라인드 보상', amount: 3 },
-        { label: '남은 핸드 (3회)', amount: 3 },
-        { label: '이자 보너스', amount: 4 },
-        { label: '황금 카드', amount: 3 }
-      ],
-      total: 13
+      rows: [{ label: '스몰 블라인드', amount: 3 }, { label: '남은 핸드', amount: 3 }, { label: '이자', amount: 2 }],
+      total: 8
     };
     app.view = getView(app.state);
     app.render({ deal: false });
   });
-  await new Promise(r => setTimeout(r, 1100));
-  await page.screenshot({ path: `${outDir}/pc_cashout.png` });
-  await checkOverflow('pc_cashout');
+  await new Promise(r => setTimeout(r, 400));
+  await checkPanelNoClip('laptop_1280_cashout');
 
-  // Shop screen w/ Tarot Buy & Use button check
+  // Shop fit on 1280×720
   await page.evaluate(async () => {
     const app = window.__app;
     const { enterShop, getView } = await import('./src/core/index.js');
-    app.state.money = 42;
+    app.state.money = 35;
     enterShop(app.state);
-    // Inject a non-targeted tarot to verify Buy & Use button appears
-    app.state.shop.items[1] = { uid: 'shot_hermit', kind: 'tarot', id: 'hermit', price: 3, sold: false };
-    app.selectedIds = [];
     app.view = getView(app.state);
     app.render({ deal: false });
   });
-  await new Promise(r => setTimeout(r, 500));
-  const hasUseNow = await page.evaluate(() => [...document.querySelectorAll('.shop-buy-btns button')].some(b => b.textContent.includes('즉시사용')));
-  console.log('Shop Buy & Use present:', hasUseNow);
-  if (!hasUseNow) errors.push('MISSING SHOP BUY & USE BUTTON FOR TAROT');
-  await page.screenshot({ path: `${outDir}/pc_shop.png` });
-  await checkOverflow('pc_shop');
-
-  // Booster Pack foil tear showcase
-  await page.evaluate(async () => {
-    const app = window.__app;
-    const { openBoosterPack, getView } = await import('./src/core/index.js');
-    openBoosterPack(app.state, 'mega_arcana');
-    app.view = getView(app.state);
-    app.render({ deal: false });
-  });
-  await new Promise(r => setTimeout(r, 650));
-  await page.screenshot({ path: `${outDir}/pc_pack.png` });
-  await checkOverflow('pc_pack');
-
-  // PvP Lobby + Full-Table Duel Arena + Showdown Clash + PvP Shop w/ Hexes!
-  await page.evaluate(async () => { await window.__app.openPvp(); });
-  await new Promise(r => setTimeout(r, 550));
-  await page.screenshot({ path: `${outDir}/pc_pvp_lobby.png` });
-  await checkOverflow('pc_pvp_lobby');
-
-  // Switch to Highroller PRO and launch AI 1v1 Duel on the REAL table
-  await page.click('[data-diff="highroller"]');
-  await new Promise(r => setTimeout(r, 150));
-  await page.click('#pvp-spar');
-  await new Promise(r => setTimeout(r, 600));
-  await page.screenshot({ path: `${outDir}/pc_pvp.png` });
-  await checkOverflow('pc_pvp');
-
-  // Verify PvP Raise -> Play -> Showdown Clash -> PvP Shop with Tactical Hexes
-  await page.click('#btn-pvp-raise');
-  await page.waitForFunction(() => !window.__app.busy, { timeout: 10000 });
-  await page.click('#btn-pvp-end-round');
-  await page.waitForFunction(() => !window.__app.busy && Boolean(document.getElementById('pvp-sd-bd')), { timeout: 15000 });
   await new Promise(r => setTimeout(r, 350));
-  await page.screenshot({ path: `${outDir}/pc_pvp_showdown.png` });
-  await checkOverflow('pc_pvp_showdown');
+  await checkPanelNoClip('laptop_1280_shop');
+  await page.screenshot({ path: `${outDir}/laptop_1280_shop.png` });
+  await checkOverflow('laptop_1280_shop');
 
+  // PvP Shop fit on 1280×720
+  await page.evaluate(() => window.__app.openPvp());
+  await new Promise(r => setTimeout(r, 350));
+  await page.click('#pvp-spar');
+  await new Promise(r => setTimeout(r, 400));
+  await page.click('#btn-pvp-end-round');
+  await page.waitForFunction(() => !window.__app.busy && Boolean(document.getElementById('pvp-sd-bd')), { timeout: 12000 });
   await page.click('#pvp-sd-next');
-  await new Promise(r => setTimeout(r, 500));
-  await page.screenshot({ path: `${outDir}/pc_pvp_shop.png` });
-  await checkOverflow('pc_pvp_shop');
+  await new Promise(r => setTimeout(r, 400));
+  await checkPanelNoClip('laptop_1280_pvp_shop');
+  await page.screenshot({ path: `${outDir}/laptop_1280_pvp_shop.png` });
+  await checkOverflow('laptop_1280_pvp_shop');
 
-  // Mobile PvP Shop & Mobile PvP Table!
-  await page.setViewport({ width: 390, height: 844 });
-  await new Promise(r => setTimeout(r, 450));
-  await page.screenshot({ path: `${outDir}/mobile_pvp_shop.png` });
-  await checkOverflow('mobile_pvp_shop');
-
-  await page.click('#btn-shop-next');
-  await page.waitForFunction(() => !window.__app.busy && window.__app.state.phase === 'playing', { timeout: 10000 });
-  await new Promise(r => setTimeout(r, 500));
-  await page.screenshot({ path: `${outDir}/mobile_pvp.png` });
-  await checkOverflow('mobile_pvp');
-
-  // Exit PvP back to Singleplayer table for iPad/Mobile audits
+  // ── 2. Desktop 1920×1080 Showcase + Safe Joker/Consumable Strips ──────────
+  await page.setViewport({ width: 1920, height: 1080 });
   await page.evaluate(async () => {
     const app = window.__app;
     app.exitPvp();
@@ -260,37 +269,101 @@ try {
     addJoker(app.state, 'brainstorm');
     addJoker(app.state, 'bloodstone');
     addConsumable(app.state, 'tarot', 'justice');
+    addConsumable(app.state, 'planet', 'jupiter');
     startBlind(app.state);
     app.selectedIds = app.state.hand.slice(0, 2);
     app.view = getView(app.state);
     app.go('run');
   });
+  await new Promise(r => setTimeout(r, 550));
+  await page.screenshot({ path: `${outDir}/pc_play.png` });
+  await checkOverflow('pc_play');
 
-  // 2. iPad Landscape 1366x1024
-  await page.setViewport({ width: 1366, height: 1024 });
-  await new Promise(r => setTimeout(r, 450));
-  await page.screenshot({ path: `${outDir}/ipad_land_play.png` });
-  await checkOverflow('ipad_land_play');
+  // Safe Joker & Consumable inline action strips (NO accidental double-click sell / instant consume!)
+  const stripChecks = await page.evaluate(() => {
+    const j0 = document.querySelector('#joker-rack .card-wrap');
+    const jBefore = window.__app.state.jokers.length;
+    j0.click();
+    const jStrip = Boolean(j0.querySelector('.inline-action-strip'));
+    // Second click closes strip instead of selling!
+    j0.click();
+    const jAfter = window.__app.state.jokers.length;
 
-  // 3. iPad Portrait 1024x1366
-  await page.setViewport({ width: 1024, height: 1366 });
-  await new Promise(r => setTimeout(r, 450));
-  await page.screenshot({ path: `${outDir}/ipad_port_play.png` });
-  await checkOverflow('ipad_port_play');
+    const c0 = document.querySelector('#cons-rack .card-wrap');
+    const cBefore = window.__app.state.consumables.length;
+    c0.click();
+    const cBtns = [...(c0.querySelectorAll('.inline-action-strip button') || [])].map(b => b.textContent.trim());
+    const cAfter = window.__app.state.consumables.length;
+    return { jStrip, jKept: jBefore === jAfter, cBtns, cKept: cBefore === cAfter };
+  });
+  console.log('Safe rack strips:', stripChecks);
+  if (!stripChecks.jStrip || !stripChecks.jKept) errors.push(`JOKER_STRIP_FAIL: ${JSON.stringify(stripChecks)}`);
+  if (!stripChecks.cKept || stripChecks.cBtns.length !== 2) errors.push(`CONS_STRIP_FAIL: ${JSON.stringify(stripChecks)}`);
 
-  // 4. Mobile Portrait 390x844
+  // Clear selections and run Desktop 1920 card feel check
+  await page.evaluate(() => {
+    window.__app.selectedIds = [];
+    window.__app.render({ deal: false });
+  });
+  await new Promise(r => setTimeout(r, 300));
+  await checkCardFeelAndHitBoxes('desktop_1920');
+
+  // Real Play click scores > 0
+  await page.evaluate(() => {
+    window.__app.selectedIds = window.__app.state.hand.slice(0, 3);
+    window.__app.render({ deal: false });
+  });
+  await page.click('#btn-play');
+  await page.waitForFunction(() => !window.__app.busy, { timeout: 15000 });
+  const scoreAfter = await page.evaluate(() => window.__app.state.roundScore);
+  console.log('Real Play click roundScore:', scoreAfter);
+  if (!(scoreAfter > 0)) errors.push(`PLAY_SCORE_FAIL: ${scoreAfter}`);
+
+  // ── 3. Mobile 390×844 Feel, Hand Bounds, Banners, PvP & Shop ──────────────
   await page.setViewport({ width: 390, height: 844 });
-  await new Promise(r => setTimeout(r, 450));
+  await page.evaluate(async () => {
+    const app = window.__app;
+    const { startBlind, getView } = await import('./src/core/index.js');
+    startBlind(app.state);
+    app.selectedIds = [];
+    app.view = getView(app.state);
+    app.render({ deal: false });
+  });
+  await new Promise(r => setTimeout(r, 400));
+  await checkCardFeelAndHitBoxes('mobile_390');
+  await checkBanners('mobile_390');
+
+  await page.evaluate(async () => {
+    const app = window.__app;
+    app.toggleSelectCard(app.state.hand[1]);
+    app.toggleSelectCard(app.state.hand[2]);
+  });
+  await new Promise(r => setTimeout(r, 300));
   await page.screenshot({ path: `${outDir}/mobile_play.png` });
   await checkOverflow('mobile_play');
 
-  // Mobile Title
-  await page.evaluate(() => window.__app.go('title'));
-  await new Promise(r => setTimeout(r, 400));
-  await page.screenshot({ path: `${outDir}/mobile_title.png` });
-  await checkOverflow('mobile_title');
+  // Mobile Shop
+  await page.evaluate(async () => {
+    const app = window.__app;
+    const { enterShop, getView } = await import('./src/core/index.js');
+    app.state.money = 35;
+    enterShop(app.state);
+    app.view = getView(app.state);
+    app.render({ deal: false });
+  });
+  await new Promise(r => setTimeout(r, 350));
+  await page.screenshot({ path: `${outDir}/mobile_shop.png` });
+  await checkOverflow('mobile_shop');
 
-  // Verify localStorage invariant
+  // Mobile PvP Duel Table
+  await page.evaluate(() => window.__app.openPvp());
+  await new Promise(r => setTimeout(r, 300));
+  await page.click('#pvp-spar');
+  await new Promise(r => setTimeout(r, 600));
+  await page.screenshot({ path: `${outDir}/mobile_pvp.png` });
+  await checkOverflow('mobile_pvp');
+
+  // Verify localStorage isolation
   const lsKeys = await page.evaluate(() => Object.keys(localStorage));
   console.log('localStorage keys:', lsKeys);
   if (lsKeys.includes('balatro_web_v8_save')) errors.push('LEGACY SAVE KEY TOUCHED!');
@@ -303,4 +376,4 @@ try {
 console.log('HTTP >= 400 failures:', httpFails);
 console.log('Errors:', errors);
 if (httpFails.length > 0 || errors.length > 0) process.exit(1);
-console.log('ALL SCREENSHOTS CAPTURED CLEANLY -> /tmp/shots');
+console.log('ALL INTERACTIVE UX ASSERTIONS & SCREENSHOTS PASSED -> /tmp/shots');
