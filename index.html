@@ -695,6 +695,8 @@
       #deck-pile-btn { right: 8px; bottom: 8px; }
       .mini-p-card { width: 44px; height: 61px; }
     }
+    #btn-pvp-open { margin: 2px auto 0 !important; align-self: center !important; display: flex !important; }
+    .deck-opt, .deck-opt * { word-break: keep-all; overflow-wrap: break-word; }
   </style>
   <link rel="stylesheet" href="./pvp/pvp.css" />
 </head>
@@ -3634,6 +3636,7 @@
             <button class="pill-btn" onclick="SoundFX.muted=!SoundFX.muted;saveOptions();openOptionsModal();">${SoundFX.muted ? '음소거' : '켜짐'}</button>
           </div>
           <button class="btn-shop-next" style="margin-top:6px;padding:11px;" onclick="closeModal();openTitleOverlay();">새 런 시작 / 덱 선택</button>
+          <button class="btn-shop-next" style="margin-top:2px;padding:11px;background:linear-gradient(180deg,#2563eb 0%,#1d4ed8 100%);border:2px solid #93c5fd;" onclick="closeModal();if(window.BalatroPvpUI&&window.BalatroPvpUI.openLobby)window.BalatroPvpUI.openLobby();">온라인 1v1 PvP</button>
         </div>
       `);
     }
