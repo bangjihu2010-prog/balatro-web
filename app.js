@@ -785,33 +785,54 @@
         const pDef = E.PACK_MAP[pk.id] || { id: pk.id, name: pk.id, cost: 4 };
         const pCost = pk.cost || pDef.cost || 4;
         if (state.money < pCost) return;
-        state.money -= pCost;
-        pk.bought = true;
         const res = E.openBoosterPack(state, pk.id, createRng());
-        if (res.ok) {
+        const nextPack = res && (res.packState || res.pack);
+        if (res && res.ok && nextPack) {
           state = res.nextState;
-          packState = res.pack;
+          state.money = Math.max(0, (state.money || 0) - pCost);
+          if (state.shop && state.shop.packs && state.shop.packs[pi]) {
+            state.shop.packs[pi].bought = true;
+          }
+          packState = nextPack;
           window.AAAudio.packTear();
           swirl.triggerFlash(0.24);
           director.shake(6);
           director.burst(window.innerWidth * 0.5, window.innerHeight * 0.5, '#fde047', 24, { speedMax: 340 });
-          openPackModal(pDef, res.pack);
+          openPackModal(pDef, nextPack);
           renderAll();
           saveGame();
+        } else {
+          director.showBanner('개봉 불가', '부스터 팩을 열 수 없습니다', 'boss', 900);
         }
       });
     });
     arena.querySelectorAll('[data-shop-idx]').forEach(btn => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.shopIdx);
-        const res = E.buyShopItem(state, idx);
+        const stockSrc = state.shop && (state.shop.items || state.shop.cards);
+        if (Array.isArray(stockSrc)) state.shopStock = stockSrc;
+        const res = E.buyShopItem(state, idx, createRng());
         if (res.ok) {
           state = res.nextState;
+          if (state.shop && Array.isArray(state.shopStock)) {
+            if (Array.isArray(state.shop.items)) state.shop.items = state.shopStock;
+            else state.shop.cards = state.shopStock;
+          }
+          const br = btn.getBoundingClientRect();
+          window.AAAudio.coin(0);
           window.AAAudio.shopBell();
+          director.burst(br.left + br.width / 2, br.top + br.height / 2, '#fbbf24', 14, { speedMax: 220 });
           renderAll();
           saveGame();
         } else {
-          director.showBanner('구매 불가', res.error === 'JOKER_SLOTS_FULL' ? '조커 슬롯이 가득 찼습니다' : '자금/슬롯을 확인하세요', 'boss', 900);
+          const msg = res.error === 'JOKER_SLOTS_FULL'
+            ? '조커 슬롯이 가득 찼습니다'
+            : res.error === 'CONSUMABLE_SLOTS_FULL'
+              ? '소모품 슬롯이 가득 찼습니다'
+              : res.error === 'INSUFFICIENT_FUNDS'
+                ? '자금이 부족합니다'
+                : '자금/슬롯을 확인하세요';
+          director.showBanner('구매 불가', msg, 'boss', 900);
         }
       });
     });
@@ -820,8 +841,10 @@
   function openPackModal(pDef, pack) {
     const ov = $('pack-overlay');
     const grid = $('pack-reveal-grid');
+    if (!pack) return;
+    const picksLeft = pack.picksLeft != null ? pack.picksLeft : (pack.pickCount || 1);
     $('pack-title').textContent = pDef.name || '부스터 팩 개봉';
-    $('pack-sub').textContent = `선택 가능: ${pack.pickCount || 1}장`;
+    $('pack-sub').textContent = `선택 가능: ${picksLeft}장`;
     grid.innerHTML = '';
     (pack.options || []).forEach((opt, i) => {
       const def = opt.kind === 'joker' ? E.JOKER_MAP[opt.id]
@@ -839,14 +862,31 @@
         if (res.ok) {
           state = res.nextState;
           window.AAAudio.shopBell();
-          ov.classList.add('hidden');
+          const nextPack = res.packState;
+          if (nextPack && nextPack.picksLeft > 0 && Array.isArray(nextPack.options) && nextPack.options.length > 0) {
+            packState = nextPack;
+            openPackModal(pDef, nextPack);
+          } else {
+            packState = null;
+            ov.classList.add('hidden');
+          }
           renderAll();
           saveGame();
+        } else {
+          const msg = res.error === 'JOKER_SLOTS_FULL'
+            ? '조커 슬롯이 가득 찼습니다'
+            : res.error === 'CONSUMABLE_SLOTS_FULL'
+              ? '소모품 슬롯이 가득 찼습니다'
+              : '선택할 수 없습니다';
+          director.showBanner('선택 불가', msg, 'boss', 900);
         }
       });
       grid.appendChild(card);
     });
-    $('btn-pack-skip').onclick = () => ov.classList.add('hidden');
+    $('btn-pack-skip').onclick = () => {
+      packState = null;
+      ov.classList.add('hidden');
+    };
     ov.classList.remove('hidden');
   }
 
@@ -857,6 +897,7 @@
     renderShop();
     if (phase === 'play') renderHand();
     else $('fan-stage').innerHTML = '';
+    $('fan-stage').style.display = phase === 'play' ? 'flex' : 'none';
     $('hand-controls').style.display = phase === 'play' ? 'flex' : 'none';
   }
 
