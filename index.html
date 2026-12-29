@@ -525,6 +525,12 @@
       width: 100%; max-width: 660px; max-height: 92dvh; overflow-y: auto;
       box-shadow: 0 24px 60px rgba(0,0,0,0.8); display: flex; flex-direction: column; gap: 14px;
     }
+    .stake-bar { display:flex; gap:6px; justify-content:center; flex-wrap:wrap; margin:4px 0 2px; }
+    .stake-chip { display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px; font-size:11px; font-weight:800; color:#e2e8f0; background:#1e293b; border:2px solid #475569; cursor:pointer; transition:transform .12s, border-color .12s; }
+    .stake-chip:hover { transform:translateY(-1px); }
+    .stake-chip.selected { border-color:#fde047; background:#334155; color:#fde047; box-shadow:0 0 0 2px rgba(253,224,71,0.25); }
+    .stake-dot { width:10px; height:10px; border-radius:50%; border:1px solid rgba(255,255,255,0.45); flex-shrink:0; }
+    .stake-desc-line { text-align:center; font-size:11px; color:#cbd5e1; min-height:16px; }
     .deck-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
     .deck-opt {
       background: #141a1e; border: 2px solid #334155; border-radius: 11px; padding: 10px;
@@ -858,6 +864,8 @@
         <div style="font-size:13px;color:#cbd5e1;margin-top:4px;">덱을 선택하고 게임을 시작하세요</div>
       </div>
       <div id="deck-select-grid" class="deck-grid"></div>
+      <div id="stake-select-bar" class="stake-bar"></div>
+      <div id="stake-desc-line" class="stake-desc-line"></div>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
         <button id="btn-continue-run" class="btn-play" style="background:var(--green);display:none;">계속하기</button>
         <button id="btn-start-game" class="btn-play" style="background:var(--coral);min-width:160px;">게임 시작</button>
@@ -1036,7 +1044,14 @@
       { id: 'goad',    name: '가시',          desc: '모든 ♠ 스페이드 카드 디버프', suit: 'S' },
       { id: 'suit_h',  name: '머리',          desc: '모든 ♥ 하트 카드 디버프', suit: 'H' },
       { id: 'suit_d',  name: '창문',          desc: '모든 ♦ 다이아몬드 카드 디버프', suit: 'D' },
+      { id: 'eye',     name: '눈',           desc: '이번 라운드에서 낸 족보 중복 플레이 불가' },
+      { id: 'tooth',   name: '이빨',         desc: '플레이한 카드 1장당 $1 차감' },
+      { id: 'arm',     name: '팔',           desc: '플레이한 족보의 레벨 1 감소 (최소 Lv.1)' },
+      { id: 'plant',   name: '식물',         desc: '모든 페이스 카드(J, Q, K) 디버프' },
+      { id: 'needle',  name: '바늘',         desc: '핸드 1회만 플레이 가능 (목표 점수 낮음)' },
+      { id: 'serpent', name: '뱀',           desc: '플레이 또는 버리기 후 항상 3장 드로우' },
       { id: 'acorn',   name: '호박색 도토리', desc: '모든 조커를 뒤집고 무작위로 섞음' },
+      { id: 'violet_vessel', name: '보라색 그릇', desc: '매우 큰 블라인드 (목표 점수 3배)' },
       { id: 'crimson', name: '진홍색 심장',   desc: '매 핸드마다 무작위 조커 1장 비활성화' }
     ];
 
@@ -1919,7 +1934,18 @@
        5. 전역 상태, 표준 자동 정렬(sortCards), 저장 검증
     ========================================================================= */
     let state = null;
+    const STAKE_DEFS = [
+      { id: 1, name: '화이트 스테이크', color: '#f8fafc', desc: '기본 난이도' },
+      { id: 2, name: '레드 스테이크',   color: '#ef4444', desc: '스몰 블라인드 보상금 $0' },
+      { id: 3, name: '그린 스테이크',   color: '#22c55e', desc: '목표 점수 ×1.25 가속' },
+      { id: 4, name: '블랙 스테이크',   color: '#475569', desc: '상점 시작 리롤 비용 +$1' },
+      { id: 5, name: '블루 스테이크',   color: '#3b82f6', desc: '버리기 횟수 -1' },
+      { id: 6, name: '퍼플 스테이크',   color: '#a855f7', desc: '목표 점수 ×1.5 가속' },
+      { id: 7, name: '오렌지 스테이크', color: '#f97316', desc: '부스터 팩 가격 +$1' },
+      { id: 8, name: '골드 스테이크',   color: '#eab308', desc: '핸드 크기 -1' }
+    ];
     let selectedDeckId = 'red';
+    let selectedStake = 1;
     let isAnimating = false;
     let gameSpeed = 2;
     let cardScale = 'large';
@@ -2071,6 +2097,7 @@
     }
 
     function normalizeSavedState(s) {
+      if (typeof s.stake !== 'number' || s.stake < 1 || s.stake > 8) s.stake = 1;
       if (s.sortMode !== 'suit' && s.sortMode !== 'rank' && s.sortMode !== 'manual') s.sortMode = 'rank';
       if (typeof s.victoryShown !== 'boolean') s.victoryShown = false;
       if (typeof s.grosExtinct !== 'boolean') s.grosExtinct = false;
@@ -2142,7 +2169,9 @@
     }
 
     function isCardDebuffed(c) {
-      return state.blindIndex === 2 && state.boss && state.boss.suit && cardHasSuit(c, state.boss.suit);
+      if (state.blindIndex !== 2 || !state.boss) return false;
+      if (state.boss.id === 'plant' && c.enh !== 'stone' && c.rank >= 11 && c.rank <= 13) return true;
+      return Boolean(state.boss.suit && cardHasSuit(c, state.boss.suit));
     }
 
     /* =========================================================================
@@ -2228,15 +2257,34 @@
         });
       });
       document.getElementById('btn-continue-run').style.display = getSavedGame() ? 'inline-block' : 'none';
+      renderStakeSelect();
       document.getElementById('title-overlay').classList.add('show');
     }
+    function renderStakeSelect() {
+      const bar = document.getElementById('stake-select-bar');
+      const desc = document.getElementById('stake-desc-line');
+      if (!bar || !desc) return;
+      bar.innerHTML = STAKE_DEFS.map(s =>
+        `<button type="button" class="stake-chip ${selectedStake === s.id ? 'selected' : ''}" data-stake="${s.id}"><span class="stake-dot" style="background:${s.color};"></span>${s.name.replace(' 스테이크', '')}</button>`
+      ).join('');
+      const cur = STAKE_DEFS.find(s => s.id === selectedStake) || STAKE_DEFS[0];
+      desc.textContent = `${cur.name}: ${cur.desc}`;
+      bar.querySelectorAll('.stake-chip').forEach(el => {
+        el.addEventListener('click', () => {
+          selectedStake = Number(el.dataset.stake) || 1;
+          SoundFX.play('select');
+          renderStakeSelect();
+        });
+      });
+    }
 
-    function startNewRun(deckId = 'red', shouldSave = true) {
+    function startNewRun(deckId = 'red', shouldSave = true, stakeId = selectedStake) {
       const handLevels = {}, handPlays = {};
       for (const h of HAND_DEFS) { handLevels[h.id] = 1; handPlays[h.id] = 0; }
       state = {
         phase: 'select',
         deckId,
+        stake: Math.max(1, Math.min(8, Number(stakeId) || 1)),
         sortMode: 'rank',
         victoryShown: false,
         grosExtinct: false,
@@ -2249,8 +2297,8 @@
         score: 0,
         targetScore: 300,
         maxHands: deckId === 'blue' ? 5 : deckId === 'black' ? 3 : 4,
-        maxDiscards: deckId === 'red' ? 4 : 3,
-        handSize: 8,
+        maxDiscards: Math.max(1, (deckId === 'red' ? 4 : 3) - (stakeId >= 5 ? 1 : 0)),
+        handSize: Math.max(5, 8 - (stakeId >= 8 ? 1 : 0)),
         maxJokers: deckId === 'black' ? 6 : 5,
         maxCons: 2,
         shopSlots: 2,
@@ -2274,7 +2322,7 @@
         lastPlayedHandType: null,
         playedHandsThisRound: [],
         lastConsumableUsed: null,
-        rerollCost: 5,
+        rerollCost: stakeId >= 4 ? 6 : 5,
         anteVoucher: null,
         shop: { cards: [], packs: [] },
         packState: null
@@ -2287,7 +2335,7 @@
     function setupNewAnte() {
       state.blindIndex = 0;
       const isFinisherAnte = state.ante % 8 === 0;
-      const FINISHER_IDS = new Set(['acorn', 'crimson']);
+      const FINISHER_IDS = new Set(['acorn', 'crimson', 'violet_vessel']);
       const basePool = BOSS_DEFS.filter(b => isFinisherAnte ? FINISHER_IDS.has(b.id) : !FINISHER_IDS.has(b.id));
       let pool = basePool.filter(b => !state.usedBosses.includes(b.id));
       if (!pool.length) { state.usedBosses = state.usedBosses.filter(id => !basePool.some(b => b.id === id)); pool = basePool.slice(); }
@@ -2317,8 +2365,9 @@
         const mag = Math.pow(10, Math.floor(Math.log10(raw) - 1));
         base = Math.floor(raw / mag) * mag;
       }
-      const mult = blindIdx === 0 ? 1 : blindIdx === 1 ? 1.5 : 2;
-      let target = Math.floor(base * mult);
+      const stakeMult = (state && state.stake >= 6) ? 1.5 : (state && state.stake >= 3) ? 1.25 : 1;
+      const mult = blindIdx === 0 ? 1 : blindIdx === 1 ? 1.5 : (state.boss && state.boss.id === 'needle' ? 1 : state.boss && state.boss.id === 'violet_vessel' ? 6 : 2);
+      let target = Math.floor(base * stakeMult * mult);
       if (blindIdx === 2 && state.boss && state.boss.id === 'wall') target = Math.floor(target * 2);
       return target;
     }
@@ -2367,7 +2416,7 @@
       state.phase = 'play';
       state.score = 0;
       state.targetScore = calcTargetScore(state.ante, state.blindIndex);
-      state.handsLeft = state.maxHands;
+      state.handsLeft = (state.blindIndex === 2 && state.boss.id === 'needle') ? 1 : state.maxHands;
       state.discardsLeft = (state.blindIndex === 2 && state.boss.id === 'water') ? 0 : state.maxDiscards;
       state.lockedHandType = null;
       state.playedHandsThisRound = [];
@@ -2381,6 +2430,9 @@
         state.jokers = shuffle(state.jokers).map(j => ({ ...j, faceDown: true }));
       }
       applyCrimsonHeart();
+      const idolPool = state.deck.filter(c => c.enh !== 'stone');
+      const idolPick = idolPool.length ? idolPool[Math.floor(Math.random() * idolPool.length)] : null;
+      state.idolTarget = idolPick ? { rank: idolPick.rank, suit: idolPick.suit } : { rank: 14, suit: 'S' };
 
       const drawn = [];
       for (let i = 0; i < state.handSize && state.drawPile.length > 0; i++) {
@@ -2500,7 +2552,8 @@
       state.hand = state.hand.filter(c => !discIds.includes(c.id));
       state.selectedIds = [];
       const newIds = [];
-      while (state.hand.length < state.handSize && state.drawPile.length > 0) {
+      const drawCap = (state.blindIndex === 2 && state.boss && state.boss.id === 'serpent') ? Math.min(state.handSize, state.hand.length + 3) : state.handSize;
+      while (state.hand.length < drawCap && state.drawPile.length > 0) {
         const c = state.drawPile.pop(); state.hand.push(c); newIds.push(c.id);
       }
       // 자동 정렬 모드일 때만 정렬 (수동 배치 유지)
@@ -2648,6 +2701,19 @@
       if (state.blindIndex === 2 && state.boss.id === 'mouth') {
         if (!state.lockedHandType) state.lockedHandType = ev.id;
         else if (state.lockedHandType !== ev.id) blocked = true;
+      }
+      if (state.blindIndex === 2 && state.boss.id === 'eye') {
+        if (!Array.isArray(state.roundHandTypes)) state.roundHandTypes = [];
+        if (state.roundHandTypes.includes(ev.id)) blocked = true;
+        else state.roundHandTypes.push(ev.id);
+      }
+      if (state.blindIndex === 2 && state.boss.id === 'tooth') {
+        state.money -= played.length;
+        showToast(`이빨 보스: -$${played.length}`);
+      }
+      if (state.blindIndex === 2 && state.boss.id === 'arm') {
+        const curLv = state.handLevels[ev.id] || 1;
+        if (curLv > 1) { state.handLevels[ev.id] = curLv - 1; showToast(`팔 보스: ${HAND_MAP[ev.id].name} Lv.${curLv - 1}`); }
       }
 
       state.handPlays[ev.id] = (state.handPlays[ev.id] || 0) + 1;
@@ -2852,7 +2918,8 @@
       for (const c of state.hand) { const s = slotDomMap.get(c.id); if (s) firstRects.set(c.id, s.getBoundingClientRect()); }
 
       const newIds = [];
-      while (state.hand.length < state.handSize && state.drawPile.length > 0) {
+      const drawCap = (state.blindIndex === 2 && state.boss && state.boss.id === 'serpent') ? Math.min(state.handSize, state.hand.length + 3) : state.handSize;
+      while (state.hand.length < drawCap && state.drawPile.length > 0) {
         const c = state.drawPile.pop(); state.hand.push(c); newIds.push(c.id);
       }
       // 드로우 후 자동 정렬 모드일 때만 정렬 (수동 배치 유지)
@@ -2897,7 +2964,7 @@
         return true;
       });
 
-      const base = state.blindIndex === 0 ? 3 : state.blindIndex === 1 ? 4 : 5;
+      const base = (state.blindIndex === 0 && state.stake >= 2) ? 0 : (state.blindIndex === 0 ? 3 : state.blindIndex === 1 ? 4 : 5);
       const isGreen = state.deckId === 'green';
       const handB = isGreen ? state.handsLeft * 2 : state.handsLeft;
       const discB = isGreen ? state.discardsLeft : 0;
@@ -2940,7 +3007,7 @@
       state.phase = 'shop';
       const hasFreeReroll = state.activeTags.includes('free_reroll');
       if (hasFreeReroll) state.activeTags.splice(state.activeTags.indexOf('free_reroll'), 1);
-      state.rerollCost = hasFreeReroll ? 0 : 5;
+      state.rerollCost = hasFreeReroll ? 0 : (state.stake >= 4 ? 6 : 5);
       rollShopStock(true);
       saveGame(); renderAll();
     }
@@ -3013,7 +3080,7 @@
         }
         pickedPacks.push(packPool.splice(idx, 1)[0]);
       }
-      const packs = pickedPacks.map(p => ({ id: p.id, cost: applyDiscount(p.cost), sold: false }));
+      const packs = pickedPacks.map(p => ({ id: p.id, cost: applyDiscount(p.cost + (state.stake >= 7 ? 1 : 0)), sold: false }));
       if (hasCoupon) state.activeTags.splice(state.activeTags.indexOf('coupon'), 1);
       state.shop = { cards, packs };
     }
@@ -3021,7 +3088,7 @@
     function rerollShop() {
       if (state.money < state.rerollCost) { showToast('자금이 부족합니다.'); return; }
       state.money -= state.rerollCost;
-      state.rerollCost = state.rerollCost === 0 ? 5 : state.rerollCost + 1;
+      state.rerollCost = state.rerollCost === 0 ? (state.stake >= 4 ? 6 : 5) : state.rerollCost + 1;
       state.shop.cards = Array.from({ length: state.shopSlots }, () => rollSingleShopItem(false));
       closePopover(); SoundFX.play('select'); saveGame(); renderAll();
     }
@@ -4196,7 +4263,7 @@
           if (!ok) return;
         }
         document.getElementById('title-overlay').classList.remove('show');
-        startNewRun(selectedDeckId, true);
+        startNewRun(selectedDeckId, true, selectedStake);
       };
       document.getElementById('btn-continue-run').onclick = () => {
         SoundFX.unlock();
@@ -4283,6 +4350,7 @@
         if (saved) {
           state = saved;
           selectedDeckId = saved.deckId || 'red';
+          selectedStake = saved.stake || 1;
           document.getElementById('title-overlay').classList.remove('show');
           renderAll();
           if (hasProgressRun(saved) || saved.phase !== 'select') {
