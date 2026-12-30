@@ -12,6 +12,7 @@ import { FIREBASE_CONFIG, isFirebaseConfigured } from './firebase-config.js';
 import {
   advanceBlindPointer, applyAction, constants, DATA, enterShop, newRun, previewHand, PVP, startBlind
 } from '../core/index.js';
+import { createDirectPvpEngine, synthesizePublicState } from './rtdb-engine.js';
 
 const FIREBASE_SDK_VERSION = '10.14.1';
 const SDK_BASE = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;
@@ -29,8 +30,58 @@ function isEmulatorMode() {
   }
 }
 
+function useFunctionsTransport() {
+  try {
+    if (typeof location === 'undefined') return false;
+    const params = new URLSearchParams(location.search);
+    return params.get('pvpEmulator') === '1' || params.get('pvpFunctions') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function classifyFirebaseError(err) {
+  const msg = String(err?.code || err?.message || err || '');
+  const lower = msg.toLowerCase();
+  if (lower.includes('permission_denied') || lower.includes('permission denied')) {
+    return 'RTDB_RULES_REQUIRED';
+  }
+  if (lower.includes('operation-not-allowed') || lower.includes('admin-restricted-operation')) {
+    return 'ANON_AUTH_DISABLED';
+  }
+  if (lower.includes('network-request-failed') || lower.includes('failed to fetch')) {
+    return 'NETWORK_ERROR';
+  }
+  return msg || 'UNKNOWN_ERROR';
+}
+
+function createFirebaseDbAdapter(db, dbSdk) {
+  return {
+    async get(path) {
+      const snap = await dbSdk.get(dbSdk.ref(db, path));
+      return snap.val();
+    },
+    async set(path, val) {
+      await dbSdk.set(dbSdk.ref(db, path), val);
+    },
+    async update(path, patch) {
+      await dbSdk.update(dbSdk.ref(db, path), patch);
+    },
+    async transaction(path, updater) {
+      const res = await dbSdk.runTransaction(dbSdk.ref(db, path), (cur) => updater(cur));
+      return res.snapshot ? res.snapshot.val() : null;
+    },
+    serverTimestamp() {
+      return dbSdk.serverTimestamp();
+    }
+  };
+}
+
+export { synthesizePublicState };
+
 export const pvpClient = {
-  status: 'idle', // idle | connecting | ready | not_deployed | error
+  status: 'idle', // idle | connecting | ready | error
+  transport: 'rtdb', // 'rtdb' (Spark free direct) | 'functions' (Blaze / emulator)
   connected: false,
   uid: null,
   serverTimeOffsetMs: 0,
@@ -39,6 +90,7 @@ export const pvpClient = {
   db: null,
   functions: null,
   sdk: null,
+  directEngine: null,
   heartbeatTimer: null,
   matchUnsubs: [],
   roomUnsub: null,
@@ -64,28 +116,34 @@ export const pvpClient = {
       this.status = 'error';
       return { ok: false, error: 'UNCONFIGURED' };
     }
-    if (this.status === 'ready' || this.status === 'not_deployed') {
-      return { ok: true, status: this.status, uid: this.uid };
+    if (this.status === 'ready' && this.uid) {
+      return { ok: true, status: this.status, transport: this.transport, uid: this.uid };
     }
     this.status = 'connecting';
+    this.transport = useFunctionsTransport() ? 'functions' : 'rtdb';
     try {
-      const [appSdk, authSdk, dbSdk, fnSdk] = await Promise.all([
+      const imports = [
         import(`${SDK_BASE}/firebase-app.js`),
         import(`${SDK_BASE}/firebase-auth.js`),
-        import(`${SDK_BASE}/firebase-database.js`),
-        import(`${SDK_BASE}/firebase-functions.js`)
-      ]);
+        import(`${SDK_BASE}/firebase-database.js`)
+      ];
+      if (this.transport === 'functions') {
+        imports.push(import(`${SDK_BASE}/firebase-functions.js`));
+      }
+      const [appSdk, authSdk, dbSdk, fnSdk = null] = await Promise.all(imports);
       this.sdk = { appSdk, authSdk, dbSdk, fnSdk };
       this.app = appSdk.getApps().length ? appSdk.getApps()[0] : appSdk.initializeApp(FIREBASE_CONFIG);
       this.auth = authSdk.getAuth(this.app);
       this.db = dbSdk.getDatabase(this.app);
-      this.functions = fnSdk.getFunctions(this.app, FUNCTIONS_REGION);
+      this.functions = fnSdk ? fnSdk.getFunctions(this.app, FUNCTIONS_REGION) : null;
 
       if (isEmulatorMode()) {
         try {
           authSdk.connectAuthEmulator(this.auth, 'http://127.0.0.1:9099', { disableWarnings: true });
           dbSdk.connectDatabaseEmulator(this.db, '127.0.0.1', 9000);
-          fnSdk.connectFunctionsEmulator(this.functions, '127.0.0.1', 5001);
+          if (this.functions && fnSdk) {
+            fnSdk.connectFunctionsEmulator(this.functions, '127.0.0.1', 5001);
+          }
         } catch {}
       }
 
@@ -103,16 +161,26 @@ export const pvpClient = {
         this.serverTimeOffsetMs = Number(snap.val()) || 0;
       });
 
+      const dbAdapter = createFirebaseDbAdapter(this.db, dbSdk);
+      this.directEngine = createDirectPvpEngine(dbAdapter, {
+        nowFn: () => Date.now() + (this.serverTimeOffsetMs || 0)
+      });
+
       this.status = 'ready';
-      return { ok: true, status: 'ready', uid: this.uid };
+      return { ok: true, status: 'ready', transport: this.transport, uid: this.uid };
     } catch (err) {
-      this.status = 'not_deployed';
-      return { ok: false, error: String(err?.message || err) };
+      this.status = 'error';
+      return { ok: false, error: classifyFirebaseError(err) };
     }
   },
 
+  async ensureReady() {
+    if (this.status === 'ready' && this.uid) return { ok: true };
+    return this.connectOnline();
+  },
+
   async callFn(name, data) {
-    if (!this.functions || !this.sdk) {
+    if (!this.functions || !this.sdk?.fnSdk) {
       return { ok: false, error: 'FUNCTIONS_NOT_DEPLOYED' };
     }
     try {
@@ -122,10 +190,62 @@ export const pvpClient = {
     } catch (err) {
       const msg = String(err?.message || err);
       if (msg.includes('not-found') || msg.includes('404') || msg.includes('CORS') || msg.includes('internal') || msg.includes('Failed to fetch')) {
-        this.status = 'not_deployed';
         return { ok: false, error: 'FUNCTIONS_NOT_DEPLOYED' };
       }
       return { ok: false, error: msg };
+    }
+  },
+
+  async createRoom(payload) {
+    const ready = await this.ensureReady();
+    if (!ready.ok) return ready;
+    if (this.transport === 'functions') return this.callFn('createRoom', payload);
+    try {
+      return await this.directEngine.createRoom(this.uid, payload);
+    } catch (err) {
+      return { ok: false, error: classifyFirebaseError(err) };
+    }
+  },
+
+  async cancelRoom(roomCode) {
+    if (this.transport !== 'rtdb' || !this.directEngine || !this.uid || !roomCode) return { ok: true };
+    try {
+      return await this.directEngine.cancelRoom(this.uid, roomCode);
+    } catch {
+      return { ok: false };
+    }
+  },
+
+  async joinRoom(payload) {
+    const ready = await this.ensureReady();
+    if (!ready.ok) return ready;
+    if (this.transport === 'functions') return this.callFn('joinRoom', payload);
+    try {
+      return await this.directEngine.joinRoom(this.uid, payload);
+    } catch (err) {
+      return { ok: false, error: classifyFirebaseError(err) };
+    }
+  },
+
+  async enterStartedRoom(roomCode, matchId) {
+    const ready = await this.ensureReady();
+    if (!ready.ok) return ready;
+    if (this.transport === 'functions') return this.callFn('resumeMatch', { matchId });
+    try {
+      return await this.directEngine.enterStartedRoomAsHost(this.uid, roomCode);
+    } catch (err) {
+      return { ok: false, error: classifyFirebaseError(err) };
+    }
+  },
+
+  async resumeMatch(matchId) {
+    const ready = await this.ensureReady();
+    if (!ready.ok) return ready;
+    if (this.transport === 'functions') return this.callFn('resumeMatch', { matchId });
+    try {
+      return await this.directEngine.resumeMatch(this.uid, matchId);
+    } catch (err) {
+      return { ok: false, error: classifyFirebaseError(err) };
     }
   },
 
@@ -133,7 +253,8 @@ export const pvpClient = {
     this.unwatchRoom();
     if (!this.db || !this.sdk || !roomCode) return () => {};
     const { ref, onValue } = this.sdk.dbSdk;
-    this.roomUnsub = onValue(ref(this.db, `rooms/${roomCode}`), (snap) => {
+    const base = this.transport === 'functions' ? 'rooms' : 'pvpRooms';
+    this.roomUnsub = onValue(ref(this.db, `${base}/${roomCode}`), (snap) => {
       cb(snap.val());
     });
     return () => this.unwatchRoom();
@@ -166,7 +287,37 @@ export const pvpClient = {
     }
 
     this.matchUnsubs = unsubs;
-    this.startPresence(matchId);
+    this.startPresence(matchId, 'matches');
+    return () => this.unsubscribeMatch();
+  },
+
+  subscribeDirectMatch(matchId, { onMeta, onPlayers, onRounds, onShowdowns, onInbox, onPresence } = {}) {
+    this.unsubscribeMatch();
+    if (!this.db || !this.sdk || !this.uid || !matchId) return () => {};
+    const { ref, onValue } = this.sdk.dbSdk;
+    const unsubs = [];
+
+    if (onMeta) {
+      unsubs.push(onValue(ref(this.db, `pvpMatches/${matchId}/meta`), s => onMeta(s.val())));
+    }
+    if (onPlayers) {
+      unsubs.push(onValue(ref(this.db, `pvpMatches/${matchId}/players`), s => onPlayers(s.val() || {})));
+    }
+    if (onRounds) {
+      unsubs.push(onValue(ref(this.db, `pvpMatches/${matchId}/rounds`), s => onRounds(s.val() || {})));
+    }
+    if (onShowdowns) {
+      unsubs.push(onValue(ref(this.db, `pvpMatches/${matchId}/showdowns`), s => onShowdowns(s.val() || {})));
+    }
+    if (onInbox) {
+      unsubs.push(onValue(ref(this.db, `pvpMatches/${matchId}/inbox/${this.uid}`), s => onInbox(s.val() || {})));
+    }
+    if (onPresence) {
+      unsubs.push(onValue(ref(this.db, `pvpMatches/${matchId}/presence`), s => onPresence(s.val() || {})));
+    }
+
+    this.matchUnsubs = unsubs;
+    this.startPresence(matchId, 'pvpMatches');
     return () => this.unsubscribeMatch();
   },
 
@@ -178,24 +329,62 @@ export const pvpClient = {
     this.stopPresence();
   },
 
-  submitOnlineAction(matchId, action) {
-    const actionId = `a_${Date.now()}_${++actionSeq}`;
-    return this.callFn('submitAction', { matchId, actionId, action });
+  async submitOnlineAction(matchId, action, ctx = {}) {
+    if (this.transport === 'functions') {
+      const actionId = `a_${Date.now()}_${++actionSeq}`;
+      return this.callFn('submitAction', { matchId, actionId, action });
+    }
+    if (!this.directEngine || !this.uid) return { ok: false, error: 'UNAUTHENTICATED' };
+    try {
+      return await this.directEngine.submitAction(this.uid, matchId, ctx.currentState, ctx.meta, action);
+    } catch (err) {
+      return { ok: false, error: classifyFirebaseError(err) };
+    }
   },
 
-  claimTimeout(matchId, disconnectedUid) {
-    return this.callFn('claimTimeout', { matchId, disconnectedUid });
+  async reconcileDirect(matchId, meta, currentState, { inboxObj, showdownsMap } = {}) {
+    if (!this.directEngine || !this.uid || !meta || !currentState) {
+      return { changed: false, state: currentState, events: [], appliedShowdown: null };
+    }
+    try {
+      return await this.directEngine.reconcileState(this.uid, matchId, meta, currentState, { inboxObj, showdownsMap });
+    } catch {
+      return { changed: false, state: currentState, events: [], appliedShowdown: null };
+    }
   },
 
-  startPresence(matchId) {
+  async tryResolveDirectShowdown(matchId, meta, roundKey, ante, blindIndex) {
+    if (!this.directEngine || !meta) return { ok: false };
+    try {
+      return await this.directEngine.tryResolveRoundShowdown(matchId, meta, roundKey, ante, blindIndex);
+    } catch {
+      return { ok: false };
+    }
+  },
+
+  async claimTimeout(matchId, disconnectedUid) {
+    if (this.transport === 'functions') {
+      return this.callFn('claimTimeout', { matchId, disconnectedUid });
+    }
+    if (!this.directEngine || !this.uid) return { ok: false, error: 'UNAUTHENTICATED' };
+    try {
+      return await this.directEngine.claimTimeout(this.uid, matchId, disconnectedUid);
+    } catch (err) {
+      return { ok: false, error: classifyFirebaseError(err) };
+    }
+  },
+
+  startPresence(matchId, rootPath = 'pvpMatches') {
     if (!this.db || !this.uid || !this.sdk) return;
     const { ref, set, onDisconnect, serverTimestamp } = this.sdk.dbSdk;
-    const pRef = ref(this.db, `matches/${matchId}/presence/${this.uid}`);
-    set(pRef, { online: true, connectedAt: serverTimestamp(), lastSeen: serverTimestamp() });
-    onDisconnect(pRef).set({ online: false, lastSeen: serverTimestamp() });
+    const pRef = ref(this.db, `${rootPath}/${matchId}/presence/${this.uid}`);
+    set(pRef, { online: true, connectedAt: serverTimestamp(), lastSeen: serverTimestamp() }).catch(() => {});
+    try { onDisconnect(pRef).set({ online: false, lastSeen: serverTimestamp() }); } catch {}
     clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = setInterval(() => {
-      if (this.connected) set(pRef, { online: true, lastSeen: serverTimestamp() });
+      if (this.connected) {
+        set(pRef, { online: true, lastSeen: serverTimestamp() }).catch(() => {});
+      }
     }, HEARTBEAT_MS);
   },
 

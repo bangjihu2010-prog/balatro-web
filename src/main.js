@@ -383,12 +383,12 @@ const app = {
   openCollection() { openCollectionModal(); },
   openOptions() { openOptionsModal(this); },
 
-  async openPvp() {
+  async openPvp(opts = {}) {
     try {
       if (!this.pvpModule) {
         this.pvpModule = await import('./pvp/index.js');
       }
-      this.pvpModule.openPvpOverlay(this);
+      this.pvpModule.openPvpOverlay(this, opts);
     } catch (err) {
       console.error('PvP module load failed:', err);
       showBanner('PvP 모듈을 불러오지 못했습니다.', 'boss', 1500);
@@ -440,6 +440,14 @@ async function boot() {
   initCardSprings();
   app.loadOptions();
   app.go('title');
+
+  // Auto-open PvP Lobby when arriving via a friend's invite link (?pvpRoom=123456)
+  try {
+    const inviteCode = new URLSearchParams(window.location.search).get('pvpRoom');
+    if (inviteCode && /^\d{6}$/.test(inviteCode)) {
+      app.openPvp({ roomCode: inviteCode });
+    }
+  } catch {}
 }
 
 boot();

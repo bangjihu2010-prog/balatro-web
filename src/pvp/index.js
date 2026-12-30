@@ -13,8 +13,9 @@ import { buildTooltipData } from '../render/cardView.js';
 import { hideBanner, playEvents, showBanner } from '../render/director.js';
 import { formatActionError } from '../main.js';
 import {
-  applySparringAction, createSparringMatch, pvpClient, summarizeLocalPlayer
+  applySparringAction, createSparringMatch, pvpClient, summarizeLocalPlayer, synthesizePublicState
 } from './pvp-client.js';
+import { roundKeyOf } from './rtdb-engine.js';
 import { formatMoney, formatNumber } from '../ui/format.js';
 import { escapeHtml, renderMarkup } from '../ui/markup.js';
 import { hideTooltip, showTooltip } from '../ui/tooltip.js';
@@ -24,23 +25,59 @@ import * as fx from '../fx/index.js';
 let lobbyDeckId = 'red';
 let lobbyDifficulty = 'dealer';
 let lobbyNick = '도전자';
+let lobbyCodeDraft = '';
 let lastNotice = '';
 let waitingRoomCode = null;
+let lobbyBusy = false;
 
 function getRoot() {
   return document.getElementById('pvp-root');
 }
 
-export async function openPvpOverlay(app) {
+function formatPvpError(code) {
+  const map = {
+    FUNCTIONS_NOT_DEPLOYED: 'Cloud Functions가 미배포 상태입니다. 기본 무료 실시간 대전 모드(URL에서 ?pvpFunctions 제거)로 이용해주세요.',
+    RTDB_RULES_REQUIRED: 'Firebase 콘솔 → Realtime Database → 규칙 탭에 최신 database.rules.json을 붙여넣고 [게시]를 눌러주세요.',
+    ANON_AUTH_DISABLED: 'Firebase 콘솔 → Authentication → 로그인 방법에서 [익명] 로그인을 활성화해주세요.',
+    NETWORK_ERROR: '네트워크 연결이 불안정합니다. 인터넷 상태를 확인하고 다시 시도해주세요.',
+    ROOM_NOT_FOUND: '존재하지 않는 방 코드입니다. 6자리 숫자를 다시 확인해주세요.',
+    ROOM_NOT_WAITING: '이미 대결이 시작되었거나 취소된 방입니다.',
+    CANNOT_JOIN_OWN_ROOM: '본인이 만든 방에는 입장할 수 없습니다. 친구 기기 또는 새 시크릿 창에서 입장해주세요.',
+    INVALID_ROOM_CODE: '6자리 숫자 방 코드를 입력해주세요.',
+    MATCH_NOT_FOUND: '매치 정보를 찾을 수 없습니다.',
+    NOT_A_PARTICIPANT: '이 매치의 참가자가 아닙니다.',
+    STATE_NOT_FOUND: '저장된 매치 상태가 없습니다.',
+    GRACE_PERIOD_ACTIVE: '상대 재접속 유예 시간(90초)이 아직 남아 있습니다.',
+    OPPONENT_ONLINE: '상대가 현재 접속 중입니다.'
+  };
+  return map[code] || formatActionError(code);
+}
+
+function buildInviteUrl(code) {
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set('pvpRoom', code);
+    return u.toString();
+  } catch {
+    return code;
+  }
+}
+
+export async function openPvpOverlay(app, opts = {}) {
   const root = getRoot();
   if (!root) return;
   lastNotice = '';
   waitingRoomCode = null;
+  lobbyBusy = false;
+  if (opts?.roomCode && /^\d{6}$/.test(String(opts.roomCode))) {
+    lobbyCodeDraft = String(opts.roomCode);
+    lastNotice = `초대 방 코드 [${lobbyCodeDraft}]가 입력되었습니다. 닉네임과 덱을 고른 뒤 [입장]을 눌러주세요!`;
+  }
   renderLobby(root, app);
 
   const conn = await pvpClient.connectOnline();
   if (!conn.ok) {
-    lastNotice = 'Firebase 서버는 Spark 무료 플랜으로 Cloud Functions 배포 전입니다. 오른쪽 [AI 1대1 실전 듀얼]에서 동일한 상점·조커·레이즈·전술 방해·증강 7종 풀 규칙을 바로 플레이할 수 있습니다.';
+    lastNotice = formatPvpError(conn.error);
   }
   if (!app.pvp && !waitingRoomCode && root.querySelector('#pvp-bd')) {
     renderLobby(root, app);
@@ -50,6 +87,7 @@ export async function openPvpOverlay(app) {
 function closeLobby() {
   pvpClient.unwatchRoom();
   waitingRoomCode = null;
+  lobbyBusy = false;
   const root = getRoot();
   if (root) root.innerHTML = '';
 }
@@ -64,30 +102,41 @@ function renderLobby(root, app) {
         <div class="pvp-card wood-panel" role="dialog" aria-label="PvP 대기방">
           <div class="pvp-header">
             <h2 class="pvp-title">⚔ 온라인 1대1 대기방</h2>
-            <button type="button" class="btn-casino btn-dark" id="pvp-wait-cancel">취소</button>
+            <button type="button" class="btn-casino btn-dark" id="pvp-wait-cancel">방 취소</button>
           </div>
-          <div class="pvp-box" style="align-items:center;text-align:center;padding:28px 18px">
-            <div class="phase-sub">상대방에게 아래 6자리 방 코드를 공유하세요</div>
+          <div class="pvp-box" style="align-items:center;text-align:center;padding:24px 18px">
+            <div class="phase-sub">친구에게 아래 6자리 방 코드 또는 초대 링크를 공유하세요</div>
             <div class="pvp-wait-code">${escapeHtml(waitingRoomCode)}</div>
-            <button type="button" class="btn-casino btn-brass" id="pvp-copy-code">코드 복사</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+              <button type="button" class="btn-casino btn-brass" id="pvp-copy-code">코드 복사</button>
+              <button type="button" class="btn-casino btn-emerald" id="pvp-copy-link">초대 링크 복사</button>
+            </div>
             <div class="pvp-status-pill" style="margin-top:8px">
-              <span class="pvp-dot"></span>
+              <span class="pvp-dot online"></span>
               <span>상대방 입장 대기 중… (입장 즉시 대결 시작)</span>
             </div>
           </div>
         </div>
       </div>
     `;
-    root.querySelector('#pvp-wait-cancel')?.addEventListener('click', () => {
+    root.querySelector('#pvp-wait-cancel')?.addEventListener('click', async () => {
       sfx('button');
+      const code = waitingRoomCode;
       pvpClient.unwatchRoom();
       waitingRoomCode = null;
+      await pvpClient.cancelRoom(code);
       renderLobby(root, app);
     });
     root.querySelector('#pvp-copy-code')?.addEventListener('click', async () => {
       sfx('tick');
       try { await navigator.clipboard.writeText(waitingRoomCode); } catch {}
-      showBanner(`방 코드 [${waitingRoomCode}] 복사됨!`, 'win', 1000);
+      showBanner(`방 코드 [${waitingRoomCode}] 복사됨!`, 'win', 1100);
+    });
+    root.querySelector('#pvp-copy-link')?.addEventListener('click', async () => {
+      sfx('tick');
+      const url = buildInviteUrl(waitingRoomCode);
+      try { await navigator.clipboard.writeText(url); } catch {}
+      showBanner('초대 링크 복사 완료! 친구에게 바로 보내세요', 'win', 1300);
     });
     return;
   }
@@ -103,7 +152,11 @@ function renderLobby(root, app) {
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
           <div class="pvp-status-pill">
             <span class="pvp-dot ${isOnline ? 'online' : ''}"></span>
-            <span>${isOnline ? `Firebase 연결 완료 (UID: ${pvpClient.uid.slice(0, 8)}…)` : '오프라인 / AI 실전 듀얼 준비 완료'}</span>
+            <span>${isOnline
+              ? `실시간 온라인 대전 준비 완료 (${pvpClient.transport === 'functions' ? '서버 검증' : '실시간 RTDB'} · ${pvpClient.uid.slice(0, 6)}…)`
+              : pvpClient.status === 'connecting'
+                ? 'Firebase 실시간 서버 연결 중…'
+                : '오프라인 / AI 실전 듀얼 준비 완료'}</span>
           </div>
           <span style="font-size:12px;color:var(--brass-300)">싱글플레이 저장(v8·v9)과 100% 독립</span>
         </div>
@@ -129,20 +182,22 @@ function renderLobby(root, app) {
         ${lastNotice ? `<div class="pvp-notice">${escapeHtml(lastNotice)}</div>` : ''}
 
         <div class="pvp-grid-2">
-          <div class="pvp-box">
-            <div class="shop-section-label">온라인 6자리 방 코드 대전</div>
-            <p style="margin:0;font-size:12.5px;color:rgba(243,234,214,0.78);line-height:1.4">
-              서버 검증 쇼다운 · 실시간 HP/조커 정찰 · 90초 재접속 유예 · 기권승 판정
+          <div class="pvp-box pvp-box-featured">
+            <div class="shop-section-label">실제 친구 1대1 · 6자리 방 코드 대전</div>
+            <p style="margin:0;font-size:12.5px;color:rgba(243,234,214,0.82);line-height:1.45">
+              실시간 HP/조커 정찰 · 하이 롤러 레이즈 · 전술 방해 4종 · 앤티 2/4/6 증강 · 90초 재접속
             </p>
-            <button type="button" class="btn-casino btn-brass" id="pvp-create">새 방 만들기 (6자리 코드)</button>
+            <button type="button" class="btn-casino btn-brass" id="pvp-create" ${lobbyBusy ? 'disabled' : ''}>
+              ${lobbyBusy ? '연결 중…' : '새 방 만들기 (6자리 코드)'}
+            </button>
             <div style="display:flex;gap:8px;align-items:center">
-              <input id="pvp-code" class="pvp-input pvp-code-input" maxlength="6" placeholder="000000" />
-              <button type="button" class="btn-casino btn-chips" id="pvp-join">입장</button>
+              <input id="pvp-code" class="pvp-input pvp-code-input" inputmode="numeric" maxlength="6" placeholder="000000" value="${escapeHtml(lobbyCodeDraft)}" />
+              <button type="button" class="btn-casino btn-chips" id="pvp-join" ${lobbyBusy ? 'disabled' : ''}>입장</button>
             </div>
-            ${savedSession?.matchId ? `<button type="button" class="btn-casino btn-dark" id="pvp-resume">이전 매치 재접속 (${escapeHtml(savedSession.roomCode || '')})</button>` : ''}
+            ${savedSession?.matchId ? `<button type="button" class="btn-casino btn-dark" id="pvp-resume" ${lobbyBusy ? 'disabled' : ''}>이전 매치 재접속 (${escapeHtml(savedSession.roomCode || '')})</button>` : ''}
           </div>
 
-          <div class="pvp-box pvp-box-featured">
+          <div class="pvp-box">
             <div class="shop-section-label">1대1 실전 AI 듀얼 · 풀 덱빌딩</div>
             <div class="pvp-diff-row">
               <button type="button" class="tab-btn ${lobbyDifficulty === 'dealer' ? 'active' : ''}" data-diff="dealer">카지노 딜러</button>
@@ -165,6 +220,10 @@ function renderLobby(root, app) {
   root.querySelector('#pvp-nick')?.addEventListener('input', (e) => {
     lobbyNick = e.target.value;
   });
+  root.querySelector('#pvp-code')?.addEventListener('input', (e) => {
+    lobbyCodeDraft = e.target.value.replace(/\D/g, '').slice(0, 6);
+    if (e.target.value !== lobbyCodeDraft) e.target.value = lobbyCodeDraft;
+  });
   root.querySelectorAll('[data-deck]').forEach(btn => {
     btn.addEventListener('click', () => {
       sfx('card_select');
@@ -182,82 +241,119 @@ function renderLobby(root, app) {
   root.querySelector('#pvp-close')?.addEventListener('click', () => { sfx('button'); closeLobby(); });
 
   root.querySelector('#pvp-create')?.addEventListener('click', async () => {
+    if (lobbyBusy) return;
     sfx('button');
     const nick = (root.querySelector('#pvp-nick')?.value || '플레이어 1').trim() || '플레이어 1';
     lobbyNick = nick;
-    const res = await pvpClient.callFn('createRoom', { displayName: nick, deckId: lobbyDeckId, stakeId: 1 });
+    lobbyBusy = true;
+    lastNotice = '';
+    renderLobby(root, app);
+
+    const res = await pvpClient.createRoom({ displayName: nick, deckId: lobbyDeckId, stakeId: 1 });
+    lobbyBusy = false;
     if (!res.ok) {
-      lastNotice = res.error === 'FUNCTIONS_NOT_DEPLOYED'
-        ? 'Cloud Functions가 아직 미배포 상태(Spark 무료 플랜)입니다. 오른쪽 [AI 1대1 실전 듀얼]을 이용하거나 Blaze 전환 후 배포해주세요.'
-        : `방 생성 실패: ${res.error}`;
+      lastNotice = formatPvpError(res.error);
       return renderLobby(root, app);
     }
+
     waitingRoomCode = res.roomCode;
-    pvpClient.saveSession({ roomCode: res.roomCode, matchId: null, role: 'host' });
+    pvpClient.saveSession({ transport: pvpClient.transport, roomCode: res.roomCode, matchId: null, role: 'host' });
     renderLobby(root, app);
+
+    let entering = false;
     pvpClient.watchRoom(res.roomCode, async (room) => {
-      if (room?.status === 'started' && room.matchId) {
-        pvpClient.unwatchRoom();
-        waitingRoomCode = null;
-        const r = await pvpClient.callFn('resumeMatch', { matchId: room.matchId });
-        if (r.ok) {
-          pvpClient.saveSession({ roomCode: res.roomCode, matchId: room.matchId, role: 'host' });
-          startPvpSession(app, {
-            mode: 'online',
-            matchId: room.matchId,
-            roomCode: res.roomCode,
-            publicState: r.publicState,
-            privateState: r.privateState,
-            lastShowdown: r.lastShowdown || null,
-            presence: r.presence || {}
-          });
-        } else {
-          lastNotice = `매치 입장 실패: ${r.error}`;
-          renderLobby(root, app);
-        }
+      if (entering || !room || room.status !== 'started' || !room.matchId) return;
+      entering = true;
+      pvpClient.unwatchRoom();
+      waitingRoomCode = null;
+      const r = await pvpClient.enterStartedRoom(res.roomCode, room.matchId);
+      if (r.ok) {
+        pvpClient.saveSession({ transport: pvpClient.transport, roomCode: res.roomCode, matchId: r.matchId, role: 'host' });
+        startPvpSession(app, {
+          mode: 'online',
+          transport: pvpClient.transport,
+          matchId: r.matchId,
+          roomCode: res.roomCode,
+          meta: r.meta || null,
+          publicState: r.publicState,
+          privateState: r.privateState,
+          lastShowdown: r.lastShowdown || null,
+          presence: r.presence || {}
+        });
+      } else {
+        lastNotice = `매치 입장 실패: ${formatPvpError(r.error)}`;
+        renderLobby(root, app);
       }
     });
   });
 
   root.querySelector('#pvp-join')?.addEventListener('click', async () => {
+    if (lobbyBusy) return;
     sfx('button');
-    const code = (root.querySelector('#pvp-code')?.value || '').trim();
+    const code = (root.querySelector('#pvp-code')?.value || lobbyCodeDraft || '').trim();
+    lobbyCodeDraft = code;
     if (!/^\d{6}$/.test(code)) {
-      lastNotice = '6자리 숫자 방 코드를 입력해주세요.';
+      lastNotice = formatPvpError('INVALID_ROOM_CODE');
       return renderLobby(root, app);
     }
     const nick = (root.querySelector('#pvp-nick')?.value || '플레이어 2').trim() || '플레이어 2';
     lobbyNick = nick;
-    const res = await pvpClient.callFn('joinRoom', { roomCode: code, displayName: nick, deckId: lobbyDeckId });
+    lobbyBusy = true;
+    lastNotice = '';
+    renderLobby(root, app);
+
+    const res = await pvpClient.joinRoom({ roomCode: code, displayName: nick, deckId: lobbyDeckId });
+    lobbyBusy = false;
     if (!res.ok) {
-      lastNotice = res.error === 'FUNCTIONS_NOT_DEPLOYED'
-        ? 'Cloud Functions가 미배포 상태입니다. AI 실전 듀얼로 즉시 체험하거나 Blaze 배포 후 온라인 매치를 실행해주세요.'
-        : `방 입장 실패: ${res.error}`;
+      lastNotice = formatPvpError(res.error);
       return renderLobby(root, app);
     }
-    pvpClient.saveSession({ roomCode: code, matchId: res.matchId, role: 'guest' });
+
+    // Clear ?pvpRoom query param cleanly once joined
+    try {
+      const u = new URL(window.location.href);
+      if (u.searchParams.has('pvpRoom')) {
+        u.searchParams.delete('pvpRoom');
+        window.history.replaceState({}, '', u.toString());
+      }
+    } catch {}
+
+    pvpClient.saveSession({ transport: pvpClient.transport, roomCode: code, matchId: res.matchId, role: 'guest' });
     startPvpSession(app, {
       mode: 'online',
+      transport: pvpClient.transport,
       matchId: res.matchId,
       roomCode: code,
+      meta: res.meta || null,
       publicState: res.publicState,
-      privateState: res.privateState
+      privateState: res.privateState,
+      lastShowdown: res.lastShowdown || null,
+      presence: res.presence || {}
     });
   });
 
   root.querySelector('#pvp-resume')?.addEventListener('click', async () => {
+    if (lobbyBusy || !savedSession?.matchId) return;
     sfx('button');
-    const res = await pvpClient.callFn('resumeMatch', { matchId: savedSession.matchId });
+    lobbyBusy = true;
+    lastNotice = '';
+    renderLobby(root, app);
+
+    const res = await pvpClient.resumeMatch(savedSession.matchId);
+    lobbyBusy = false;
     if (!res.ok) {
-      lastNotice = res.error === 'FUNCTIONS_NOT_DEPLOYED'
-        ? '서버가 미배포 상태입니다.'
-        : `재접속 실패: ${res.error}`;
+      if (res.error === 'MATCH_NOT_FOUND' || res.error === 'STATE_NOT_FOUND') {
+        pvpClient.saveSession(null);
+      }
+      lastNotice = `재접속 실패: ${formatPvpError(res.error)}`;
       return renderLobby(root, app);
     }
     startPvpSession(app, {
       mode: 'online',
+      transport: pvpClient.transport,
       matchId: res.matchId,
       roomCode: savedSession.roomCode || res.publicState?.roomCode,
+      meta: res.meta || null,
       publicState: res.publicState,
       privateState: res.privateState,
       lastShowdown: res.lastShowdown || null,
@@ -289,6 +385,14 @@ export function startPvpSession(app, config) {
   closeLobby();
 
   const isOnline = config.mode === 'online';
+  const isDirectRtdb = isOnline && (config.transport || pvpClient.transport) === 'rtdb';
+  let matchMeta = config.meta || null;
+  let playersMap = config.publicState?.players ? { ...config.publicState.players } : {};
+  let roundsMap = {};
+  let showdownsMap = config.lastShowdown ? { [config.lastShowdown.roundKey || roundKeyOf(config.lastShowdown.ante, config.lastShowdown.blindIndex)]: config.lastShowdown } : {};
+  let inboxObj = {};
+  let pendingDirectSync = false;
+  let reconcilingDirect = false;
   let publicState = config.publicState || null;
   let lastShowdown = config.lastShowdown || null;
   let lastShownSdKey = null;
@@ -682,7 +786,9 @@ export function startPvpSession(app, config) {
 
             <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
               ${matchOver ? `
-                ${!isOnline ? `<button type="button" class="btn-casino btn-emerald" id="pvp-sd-rematch">재대결</button>` : ''}
+                ${!isOnline
+                  ? `<button type="button" class="btn-casino btn-emerald" id="pvp-sd-rematch">재대결</button>`
+                  : `<button type="button" class="btn-casino btn-emerald" id="pvp-sd-lobby">PvP 로비로</button>`}
                 <button type="button" class="btn-casino btn-brass" id="pvp-sd-exit">타이틀로</button>
               ` : `
                 <button type="button" class="btn-casino btn-brass" id="pvp-sd-next" style="font-size:17px;padding:12px 26px">
@@ -693,6 +799,10 @@ export function startPvpSession(app, config) {
           </div>
         </div>
       `;
+
+      if (matchOver && isOnline) {
+        pvpClient.saveSession(null);
+      }
 
       root.querySelector('#pvp-sd-next')?.addEventListener('click', () => {
         sfx('coin_shower');
@@ -709,6 +819,11 @@ export function startPvpSession(app, config) {
           difficulty: session?.difficulty || lobbyDifficulty
         });
         startPvpSession(app, { mode: 'sparring', session: nextSess });
+      });
+      root.querySelector('#pvp-sd-lobby')?.addEventListener('click', () => {
+        sfx('button');
+        app.exitPvp();
+        openPvpOverlay(app);
       });
       root.querySelector('#pvp-sd-exit')?.addEventListener('click', () => {
         sfx('button');
@@ -733,20 +848,27 @@ export function startPvpSession(app, config) {
 
         let res;
         if (isOnline) {
-          res = await pvpClient.submitOnlineAction(ctrl.matchId, action);
+          res = await pvpClient.submitOnlineAction(ctrl.matchId, action, {
+            currentState: prevState,
+            meta: matchMeta
+          });
         } else {
           res = applySparringAction(session, action);
         }
 
         if (!res.ok) {
           sfx('error');
-          showBanner(formatActionError(res.error), 'boss', 1100);
+          showBanner(formatPvpError(res.error) || formatActionError(res.error), 'boss', 1200);
           app.busy = false;
           if (action.type === 'play') app.render({ deal: false });
           return res;
         }
 
-        if (isOnline && res.publicState) publicState = res.publicState;
+        if (isOnline && res.meta) matchMeta = res.meta;
+        if (isOnline && res.publicState) {
+          publicState = res.publicState;
+          if (res.publicState.players) playersMap = { ...playersMap, ...res.publicState.players };
+        }
         if (res.events?.length) {
           const hookDiscards = [];
           for (const ev of res.events) {
@@ -777,6 +899,11 @@ export function startPvpSession(app, config) {
         } else if (!awaitingShowdownAck && app.state?.pvp?.augmentPending && !getMatchFinished()) {
           ctrl.openAugmentOverlay();
         }
+
+        if (isDirectRtdb && pendingDirectSync) {
+          pendingDirectSync = false;
+          flushDirectSync();
+        }
         return res;
       } finally {
         app.busy = false;
@@ -794,6 +921,136 @@ export function startPvpSession(app, config) {
     }
   };
 
+  function refreshOnlineHudLive() {
+    if (destroyed || app.busy) return;
+    const hudHost = document.getElementById('pvp-hud-host');
+    if (hudHost) ctrl.renderHud(hudHost);
+    if (app.state?.phase === 'playing') {
+      const raiseBtn = document.getElementById('btn-pvp-raise');
+      if (raiseBtn) {
+        const stakes = getStakes();
+        const raisedByMe = Array.isArray(stakes.raisedBy) && stakes.raisedBy.includes(myUid());
+        const maxed = (stakes.level || 0) >= 2;
+        raiseBtn.disabled = raisedByMe || maxed || (app.state?.money || 0) < PVP.RAISE_COST;
+        raiseBtn.textContent = `🔥 ${maxed ? `올인 ×${stakes.mult}` : raisedByMe ? `레이즈 ×${stakes.mult}` : `레이즈 $${PVP.RAISE_COST}`}`;
+      }
+    }
+    if (app.state?.phase === 'pvpWaiting') {
+      const panelHost = document.querySelector('.phase-overlay');
+      if (panelHost && panelHost.querySelector('.pvp-wait-vs')) {
+        ctrl.renderWaitingPanel(panelHost);
+      }
+    }
+  }
+
+  function showForfeitFinishOverlay(winnerUid) {
+    const root = getRoot();
+    if (!root || root.querySelector('#pvp-sd-bd')) return;
+    awaitingShowdownAck = true;
+    pvpClient.saveSession(null);
+    const won = winnerUid === myUid();
+    if (won) {
+      sfx('blind_defeated');
+      fx.burst(window.innerWidth * 0.5, window.innerHeight * 0.4, 'confetti', 48);
+    } else {
+      sfx('error');
+    }
+    root.innerHTML = `
+      <div class="pvp-backdrop" id="pvp-sd-bd">
+        <div class="pvp-card pvp-clash-card wood-panel" role="dialog" aria-label="매치 종료">
+          <div class="pvp-header" style="justify-content:center;flex-direction:column;gap:4px">
+            <div class="phase-sub">DISCONNECT FORFEIT</div>
+            <h2 class="pvp-title" style="color:${won ? '#7ef7bd' : '#ff6b74'}">
+              ${won ? '🏆 상대 연결 끊김 · 기권승!' : '💀 연결 시간 초과 · 패배'}
+            </h2>
+          </div>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+            <button type="button" class="btn-casino btn-emerald" id="pvp-ff-lobby">PvP 로비로</button>
+            <button type="button" class="btn-casino btn-brass" id="pvp-ff-exit">타이틀로</button>
+          </div>
+        </div>
+      </div>
+    `;
+    root.querySelector('#pvp-ff-lobby')?.addEventListener('click', () => {
+      sfx('button');
+      app.exitPvp();
+      openPvpOverlay(app);
+    });
+    root.querySelector('#pvp-ff-exit')?.addEventListener('click', () => {
+      sfx('button');
+      app.exitPvp();
+    });
+  }
+
+  async function flushDirectSync() {
+    if (destroyed || !isDirectRtdb || !matchMeta || !app.state) return;
+    if (app.busy || reconcilingDirect) {
+      pendingDirectSync = true;
+      return;
+    }
+    reconcilingDirect = true;
+    try {
+      // 1. If we are waiting for showdown and both submissions exist, trigger deterministic showdown transaction
+      if (app.state.phase === 'pvpWaiting') {
+        const curKey = roundKeyOf(app.state.ante, app.state.blindIndex);
+        const subs = roundsMap?.[curKey]?.submissions || {};
+        const order = matchMeta.playerOrder || [matchMeta.hostUid, matchMeta.guestUid];
+        if (subs[order[0]] && subs[order[1]] && !showdownsMap?.[curKey]) {
+          const sdTry = await pvpClient.tryResolveDirectShowdown(ctrl.matchId, matchMeta, curKey, app.state.ante, app.state.blindIndex);
+          if (sdTry.ok && sdTry.showdown) {
+            showdownsMap = { ...showdownsMap, [curKey]: sdTry.showdown };
+          }
+        }
+      }
+
+      // 2. Reconcile any newly arrived opponent hexes/attack augments & resolved showdowns
+      const rec = await pvpClient.reconcileDirect(ctrl.matchId, matchMeta, app.state, {
+        inboxObj,
+        showdownsMap
+      });
+
+      if (rec.changed && rec.state) {
+        app.state = rec.state;
+        publicState = synthesizePublicState({
+          meta: matchMeta,
+          playersMap,
+          roundsMap,
+          myState: app.state
+        });
+        if (rec.events?.length) {
+          for (const ev of rec.events) {
+            if (ev.t === 'message' && ev.text) {
+              showBanner(ev.text, ev.tone === 'boss' ? 'boss' : 'win', 1700);
+            }
+          }
+        }
+        syncTable({ deal: false });
+        if (rec.appliedShowdown) {
+          lastShowdown = rec.appliedShowdown;
+          ctrl.openShowdownOverlay(rec.appliedShowdown);
+        }
+      } else {
+        publicState = synthesizePublicState({
+          meta: matchMeta,
+          playersMap,
+          roundsMap,
+          myState: app.state
+        });
+        refreshOnlineHudLive();
+      }
+
+      if (matchMeta.status === 'finished' && matchMeta.endReason === 'disconnect_forfeit' && !awaitingShowdownAck) {
+        showForfeitFinishOverlay(matchMeta.winnerUid);
+      }
+    } finally {
+      reconcilingDirect = false;
+      if (pendingDirectSync && !app.busy && !destroyed) {
+        pendingDirectSync = false;
+        flushDirectSync();
+      }
+    }
+  }
+
   // Attach controller & boot onto the real full-table run scene
   app.pvp = ctrl;
   app.state = isOnline ? config.privateState : session.me;
@@ -805,57 +1062,90 @@ export function startPvpSession(app, config) {
 
   // Wire real-time RTDB subscriptions for online matches
   if (isOnline && ctrl.matchId) {
-    pvpClient.subscribeMatch(ctrl.matchId, {
-      onPublic(pub) {
-        if (destroyed || !pub) return;
-        publicState = pub;
-        const hudHost = document.getElementById('pvp-hud-host');
-        if (hudHost && !app.busy) ctrl.renderHud(hudHost);
-        if (app.state?.phase === 'playing' && !app.busy) {
-          const raiseBtn = document.getElementById('btn-pvp-raise');
-          if (raiseBtn) {
-            const stakes = getStakes();
-            const raisedByMe = Array.isArray(stakes.raisedBy) && stakes.raisedBy.includes(myUid());
-            const maxed = (stakes.level || 0) >= 2;
-            raiseBtn.disabled = raisedByMe || maxed || (app.state?.money || 0) < PVP.RAISE_COST;
-            raiseBtn.textContent = `🔥 ${maxed ? `올인 ×${stakes.mult}` : raisedByMe ? `레이즈 ×${stakes.mult}` : `레이즈 $${PVP.RAISE_COST}`}`;
+    if (isDirectRtdb) {
+      pvpClient.subscribeDirectMatch(ctrl.matchId, {
+        onMeta(meta) {
+          if (destroyed || !meta) return;
+          matchMeta = meta;
+          publicState = synthesizePublicState({ meta: matchMeta, playersMap, roundsMap, myState: app.state });
+          refreshOnlineHudLive();
+          if (meta.status === 'finished' && meta.endReason === 'disconnect_forfeit' && !awaitingShowdownAck) {
+            showForfeitFinishOverlay(meta.winnerUid);
           }
+        },
+        onPlayers(players) {
+          if (destroyed) return;
+          playersMap = players || {};
+          if (matchMeta) {
+            publicState = synthesizePublicState({ meta: matchMeta, playersMap, roundsMap, myState: app.state });
+            refreshOnlineHudLive();
+          }
+        },
+        onRounds(rounds) {
+          if (destroyed) return;
+          roundsMap = rounds || {};
+          if (matchMeta) {
+            publicState = synthesizePublicState({ meta: matchMeta, playersMap, roundsMap, myState: app.state });
+            refreshOnlineHudLive();
+            if (app.state?.phase === 'pvpWaiting') flushDirectSync();
+          }
+        },
+        onShowdowns(sds) {
+          if (destroyed) return;
+          showdownsMap = sds || {};
+          flushDirectSync();
+        },
+        onInbox(inbox) {
+          if (destroyed) return;
+          inboxObj = inbox || {};
+          flushDirectSync();
+        },
+        onPresence(pres) {
+          if (destroyed) return;
+          presenceMap = pres || {};
+          refreshOnlineHudLive();
         }
-        if (pub.status === 'finished' && pub.endReason === 'disconnect_forfeit' && !awaitingShowdownAck) {
-          showBanner(pub.winnerUid === myUid() ? '상대 기권승! 승리!' : '연결 시간 초과 패배', pub.winnerUid === myUid() ? 'win' : 'boss', 2200);
+      });
+    } else {
+      pvpClient.subscribeMatch(ctrl.matchId, {
+        onPublic(pub) {
+          if (destroyed || !pub) return;
+          publicState = pub;
+          refreshOnlineHudLive();
+          if (pub.status === 'finished' && pub.endReason === 'disconnect_forfeit' && !awaitingShowdownAck) {
+            showForfeitFinishOverlay(pub.winnerUid);
+          }
+        },
+        onPrivate(priv) {
+          if (destroyed || !priv || app.busy) return;
+          const changed =
+            priv.phase !== app.state?.phase ||
+            priv.ante !== app.state?.ante ||
+            priv.blindIndex !== app.state?.blindIndex ||
+            priv.roundScore !== app.state?.roundScore ||
+            priv.money !== app.state?.money ||
+            (priv.jokers?.length || 0) !== (app.state?.jokers?.length || 0) ||
+            (priv.flags?.pvpIncomingHexes?.length || 0) !== (app.state?.flags?.pvpIncomingHexes?.length || 0);
+          if (changed) {
+            app.state = priv;
+            syncTable({ deal: false });
+          }
+        },
+        onShowdown(sd) {
+          if (destroyed || !sd) return;
+          const key = sdKeyOf(sd);
+          if (key !== lastShownSdKey && !app.busy) {
+            lastShowdown = sd;
+            ctrl.openShowdownOverlay(sd);
+          }
+        },
+        onPresence(pres) {
+          if (destroyed) return;
+          presenceMap = pres || {};
+          refreshOnlineHudLive();
         }
-      },
-      onPrivate(priv) {
-        if (destroyed || !priv || app.busy) return;
-        // Sync when phase/round jumps or opponent attacks/hexes/insurance alter money/jokers/hexes
-        const changed =
-          priv.phase !== app.state?.phase ||
-          priv.ante !== app.state?.ante ||
-          priv.blindIndex !== app.state?.blindIndex ||
-          priv.roundScore !== app.state?.roundScore ||
-          priv.money !== app.state?.money ||
-          (priv.jokers?.length || 0) !== (app.state?.jokers?.length || 0) ||
-          (priv.flags?.pvpIncomingHexes?.length || 0) !== (app.state?.flags?.pvpIncomingHexes?.length || 0);
-        if (changed) {
-          app.state = priv;
-          syncTable({ deal: false });
-        }
-      },
-      onShowdown(sd) {
-        if (destroyed || !sd) return;
-        const key = sdKeyOf(sd);
-        if (key !== lastShownSdKey && !app.busy) {
-          lastShowdown = sd;
-          ctrl.openShowdownOverlay(sd);
-        }
-      },
-      onPresence(pres) {
-        if (destroyed) return;
-        presenceMap = pres || {};
-        const hudHost = document.getElementById('pvp-hud-host');
-        if (hudHost && !app.busy) ctrl.renderHud(hudHost);
-      }
-    });
+      });
+    }
 
     disconnectTimer = setInterval(() => {
       if (destroyed || app.busy) return;
@@ -868,6 +1158,8 @@ export function startPvpSession(app, config) {
 
   if (lastShowdown && getMatchFinished()) {
     ctrl.openShowdownOverlay(lastShowdown);
+  } else if (matchMeta?.status === 'finished' && matchMeta?.endReason === 'disconnect_forfeit') {
+    showForfeitFinishOverlay(matchMeta.winnerUid);
   } else if (app.state?.pvp?.augmentPending) {
     ctrl.openAugmentOverlay();
   }
