@@ -590,11 +590,11 @@ export function runBotShop(session) {
   const isPro = session.difficulty === 'highroller';
   let b = session.bot;
 
-  // 1. Pick Augment strategically on Ante 2 / 4 / 6
+    // 1. Pick Augment strategically (all 14 augments)
   if (b.pvp?.augmentPending && b.pvp.augmentChoices?.length > 0) {
     const pref = isPro
-      ? ['joker_lottery', 'insurance_cert', 'golden_supply', 'amber_shard', 'black_market', 'reroll_tax', 'glass_hammer']
-      : ['golden_supply', 'joker_lottery', 'amber_shard', 'insurance_cert', 'black_market', 'reroll_tax', 'glass_hammer'];
+      ? ['vip_interest', 'joker_lottery', 'foil_foundry', 'insurance_cert', 'golden_supply', 'tarot_vault', 'medic_kit', 'mult_drain', 'amber_shard', 'hand_shackle', 'black_market', 'inflation_curse', 'reroll_tax', 'glass_hammer']
+      : ['golden_supply', 'vip_interest', 'joker_lottery', 'medic_kit', 'tarot_vault', 'foil_foundry', 'amber_shard', 'insurance_cert', 'black_market', 'hand_shackle', 'mult_drain', 'inflation_curse', 'reroll_tax', 'glass_hammer'];
     const chosen = pref.find(id => b.pvp.augmentChoices.includes(id)) || b.pvp.augmentChoices[0];
     const augRes = PVP.applyAugment(b, session.me, chosen);
     if (augRes.ok) {
@@ -628,10 +628,10 @@ export function runBotShop(session) {
       }
     }
 
-    // 3. Tactical Hex (Ante >= 2, occasionally on Dealer, regularly on Highroller)
+    // 3. Tactical Hex (8 varieties)
     if (b.phase === 'shop' && b.ante >= 2 && !b.flags?.pvpHexSentThisShop) {
-      const hexPool = ['phantom_tax', 'flipped_draw', 'lead_weight', 'gold_bounty'];
-      const wantHex = isPro ? b.money >= 8 : (b.money >= 10 && b.blindIndex === 2);
+      const hexPool = PVP.HEX_DEFS.map(h => h.id);
+      const wantHex = isPro ? b.money >= 7 : (b.money >= 9 && b.blindIndex >= 1);
       if (wantHex) {
         const hexId = hexPool[(b.ante + b.blindIndex + b.jokers.length) % hexPool.length];
         const hRes = PVP.applyBuyHex(b, session.me, hexId);
@@ -662,7 +662,11 @@ export function resolveSparringShowdown(session) {
     { uid: 'bot', hp: session.bot.pvp.hp, roundScore: session.bot.roundScore, target: session.bot.target },
     session.me.ante,
     session.me.blindIndex,
-    { stakesMult: stakes.mult }
+    {
+      stakesMult: stakes.mult,
+      bloodBetA: Boolean(session.me.flags?.pvpSelfBloodBet),
+      bloodBetB: Boolean(session.bot.flags?.pvpSelfBloodBet)
+    }
   );
   session.me.pvp.hp = sd.hpAfter.me;
   session.bot.pvp.hp = sd.hpAfter.bot;
@@ -671,18 +675,22 @@ export function resolveSparringShowdown(session) {
   let bountyAwarded = 0;
   if (sd.roundWinnerUid) {
     const winSt = sd.roundWinnerUid === 'me' ? session.me : session.bot;
+    if ((sd.winBonus || 0) > 0) {
+      winSt.money = (winSt.money || 0) + sd.winBonus;
+    }
     if (stakes.pot > 0) {
       winSt.money = (winSt.money || 0) + stakes.pot;
       potAwarded = stakes.pot;
     }
     if (winSt.flags?.pvpSelfBounty) {
-      winSt.money = (winSt.money || 0) + 10;
-      bountyAwarded = 10;
+      winSt.money = (winSt.money || 0) + PVP.GOLD_BOUNTY_BONUS;
+      bountyAwarded = PVP.GOLD_BOUNTY_BONUS;
     }
   }
   for (const st of [session.me, session.bot]) {
     if (!st.flags) st.flags = {};
     st.flags.pvpSelfBounty = false;
+    st.flags.pvpSelfBloodBet = false;
     st.flags.pvpHexSentThisShop = false;
   }
 
@@ -696,13 +704,14 @@ export function resolveSparringShowdown(session) {
     return sdRecord;
   }
 
-  // Advance both players into SHOP (with Ante 2/4/6 Augment picks)
-  const wasBoss = session.me.blindIndex === 2;
+  // Advance both players into SHOP (with frequent Opening + Ante 2..8 Augment drafts)
+  const prevAnte = session.me.ante;
+  const prevBlindIndex = session.me.blindIndex;
   for (const st of [session.me, session.bot]) {
     st.money += (st.cashOut?.total || 0);
     st.cashOut = null;
     advanceBlindPointer(st);
-    if (wasBoss && PVP.AUGMENT_ANTES.includes(st.ante)) {
+    if (PVP.shouldTriggerAugment(prevAnte, prevBlindIndex, st.ante)) {
       st.pvp.augmentPending = true;
       st.pvp.augmentChoices = PVP.rollAugmentChoices(st.ante, st.flags.pvpPickedAugments, st);
     }

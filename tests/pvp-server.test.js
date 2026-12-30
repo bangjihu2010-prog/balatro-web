@@ -106,12 +106,16 @@ test('Showdown HP damage, tie, Ante 2/4/6 all 7 augments, and Insurance block/re
   assert.ok(loss.damage > 0);
   assert.equal(loss.hpAfter.b, 100 - loss.damage);
 
-  // Ante 2/4/6 roll 3 unique augments; other antes return []
-  for (const ante of [2, 4, 6]) {
+  // All 8 antes roll 3 unique augments from the 14-augment catalog; out-of-range returns []
+  assert.equal(PVP.AUGMENT_DEFS.length, 14);
+  assert.equal(PVP.HEX_DEFS.length, 8);
+  for (const ante of [1, 2, 3, 4, 5, 6, 7, 8]) {
     assert.equal(PVP.rollAugmentChoices(ante).length, 3);
   }
-  assert.equal(PVP.rollAugmentChoices(1).length, 0);
-  assert.equal(PVP.rollAugmentChoices(3).length, 0);
+  assert.equal(PVP.rollAugmentChoices(9).length, 0);
+  assert.equal(PVP.shouldTriggerAugment(1, 0, 1), true); // Opening draft after Small Blind 1
+  assert.equal(PVP.shouldTriggerAugment(1, 2, 2), true); // Every Boss clear
+  assert.equal(PVP.shouldTriggerAugment(2, 2, 3), true);
 
   // Insurance Cert blocks attack augment + refunds $10
   let pA = newRun({ mode: 'pvp', seed: 'AUG_A' });
@@ -125,24 +129,42 @@ test('Showdown HP damage, tie, Ante 2/4/6 all 7 augments, and Insurance block/re
   assert.equal(blocked.opponent.flags.pvpRerollTax, 0);
   assert.equal(blocked.opponent.money, bMoneyBefore + 10);
 
-  // Unblocked reroll_tax, amber_shard, golden_supply, joker_lottery, black_market, glass_hammer
-  const tax = PVP.applyAugment(pA, pA, 'reroll_tax');
-  assert.equal(tax.opponent.flags.pvpRerollTax, 3);
+  // Unblocked attack, economy & defense augments (all 14)
+  assert.equal(PVP.applyAugment(pA, pA, 'reroll_tax').opponent.flags.pvpRerollTax, 3);
+  assert.equal(PVP.applyAugment(pA, blocked.opponent, 'amber_shard').opponent.flags.pvpDisabledJokers.length, 1);
+  assert.equal(PVP.applyAugment(pA, blocked.opponent, 'hand_shackle').opponent.flags.pvpHandSizePenaltyNext, 1);
+  assert.equal(PVP.applyAugment(pA, blocked.opponent, 'inflation_curse').opponent.flags.pvpShopInflationNext, 2);
+  assert.equal(PVP.applyAugment(pA, blocked.opponent, 'mult_drain').opponent.flags.pvpMultDrainNext, 2);
+  assert.equal(PVP.applyAugment(pA, pB, 'golden_supply').actor.money, pA.money + 8);
+  assert.equal(PVP.applyAugment(pA, pB, 'joker_lottery').actor.jokers.length, 1);
+  assert.equal(PVP.applyAugment(pA, pB, 'black_market').actor.flags.pvpFreeJoker, true);
+  const vip = PVP.applyAugment(pA, pB, 'vip_interest');
+  assert.equal(vip.actor.money, pA.money + 8);
+  assert.equal(vip.actor.flags.pvpInterestCapBonus, 5);
+  const foundry = PVP.applyAugment(pB, pA, 'foil_foundry');
+  assert.ok(['foil', 'holo', 'polychrome'].includes(foundry.actor.jokers[0].edition));
+  const vault = PVP.applyAugment(pA, pB, 'tarot_vault');
+  assert.equal(vault.actor.money, pA.money + 5);
+  pA.pvp = { hp: 70 };
+  const med = PVP.applyAugment(pA, pB, 'medic_kit');
+  assert.equal(med.actor.pvp.hp, 88);
+  assert.equal(med.actor.flags.pvpExtraHandsNext, 1);
+  assert.equal(PVP.applyAugment(pA, pB, 'glass_hammer').ok, true);
 
-  const amb = PVP.applyAugment(pA, blocked.opponent, 'amber_shard');
-  assert.equal(amb.opponent.flags.pvpDisabledJokers.length, 1);
-
-  const gold = PVP.applyAugment(pA, pB, 'golden_supply');
-  assert.equal(gold.actor.money, pA.money + 6);
-
-  const lotto = PVP.applyAugment(pA, pB, 'joker_lottery');
-  assert.equal(lotto.actor.jokers.length, 1);
-
-  const bm = PVP.applyAugment(pA, pB, 'black_market');
-  assert.equal(bm.actor.flags.pvpFreeJoker, true);
-
-  const gh = PVP.applyAugment(pA, pB, 'glass_hammer');
-  assert.equal(gh.ok, true);
+  // Blood Bet adds +6 DMG for winner and +4 DMG when loser armed it
+  const baseSd = PVP.resolveShowdown(
+    { uid: 'a', hp: 100, roundScore: 900, target: 300 },
+    { uid: 'b', hp: 100, roundScore: 400, target: 300 },
+    1, 0
+  );
+  const bloodSd = PVP.resolveShowdown(
+    { uid: 'a', hp: 100, roundScore: 900, target: 300 },
+    { uid: 'b', hp: 100, roundScore: 400, target: 300 },
+    1, 0,
+    { bloodBetA: true, bloodBetB: true }
+  );
+  assert.equal(bloodSd.bloodBetBonus, 10);
+  assert.equal(bloodSd.damage, baseSd.damage + 10);
 });
 
 test('Reconnect resumeMatch and 90-second disconnect forfeit timeout', async () => {
@@ -175,7 +197,7 @@ test('Reconnect resumeMatch and 90-second disconnect forfeit timeout', async () 
   assert.equal(await db.get('users/p2/losses'), 1);
 });
 
-test('Full online flow: High-Roller Raise, post-showdown shop state, all 4 Tactical Hexes & Bounty', async () => {
+test('Full online flow: High-Roller Raise, Opening Augment, post-showdown shop, Tactical Hexes & Bounty', async () => {
   let now = 50000;
   let seq = 424242;
   const db = createMemoryDb();
@@ -200,7 +222,7 @@ test('Full online flow: High-Roller Raise, post-showdown shop state, all 4 Tacti
   assert.equal(r2.publicState.roundStakes.mult, 2);
   assert.equal(r2.publicState.roundStakes.pot, 10);
 
-  // Give p1 a clear score lead and end round for both -> showdown returns fresh shop privateState & pot!
+  // Give p1 a clear score lead and end round for both -> showdown returns fresh shop privateState & Opening Augment!
   const priv1 = await db.get(`matches/${matchId}/private/p1`);
   priv1.roundScore = 1200;
   await db.set(`matches/${matchId}/private/p1`, priv1);
@@ -215,18 +237,30 @@ test('Full online flow: High-Roller Raise, post-showdown shop state, all 4 Tacti
   assert.ok(end2.showdown);
   assert.equal(end2.showdown.stakesMult, 2);
   assert.equal(end2.showdown.potAwarded, 10);
+  assert.equal(end2.showdown.winBonus, PVP.SHOWDOWN_WIN_BONUS);
   assert.equal(end2.privateState.phase, 'shop');
+  assert.equal(end2.privateState.pvp.augmentPending, true);
   assert.equal(end2.publicState.roundStakes.level, 0);
   assert.equal(end2.publicState.players.p1.hp, 100);
   assert.ok(end2.publicState.players.p2.hp < 100);
 
+  // Both pick their Opening Augment (skip any granted pack to return cleanly to shop)
+  for (const uid of ['p1', 'p2']) {
+    const cur = await db.get(`matches/${matchId}/private/${uid}`);
+    const pickRes = await h.submitActionHandler(uid, { matchId, action: { type: 'pickAugment', augmentId: cur.pvp.augmentChoices[0] } });
+    assert.equal(pickRes.ok, true);
+    if (pickRes.privateState.phase === 'pack') {
+      await h.submitActionHandler(uid, { matchId, action: { type: 'packSkip' } });
+    }
+  }
+
   // Test Tactical Hexes in shop: p1 buys gold_bounty, p2 sends phantom_tax
   const p1AfterSd = await db.get(`matches/${matchId}/private/p1`);
   p1AfterSd.money = 30;
+  p1AfterSd.flags.pvpIncomingHexes = [];
   await db.set(`matches/${matchId}/private/p1`, p1AfterSd);
   const p2AfterSd = await db.get(`matches/${matchId}/private/p2`);
   p2AfterSd.money = 30;
-  // Also pre-load flipped_draw + lead_weight incoming hexes onto p1 to verify all 3 opponent hex effects together
   p2AfterSd.flags.pvpIncomingHexes = [];
   await db.set(`matches/${matchId}/private/p2`, p2AfterSd);
 
@@ -241,29 +275,34 @@ test('Full online flow: High-Roller Raise, post-showdown shop state, all 4 Tacti
   const p2HexRes = await h.submitActionHandler('p2', { matchId, action: { type: 'buyHex', hexId: 'phantom_tax' } });
   assert.equal(p2HexRes.ok, true);
 
-  // Stack flipped_draw and lead_weight onto p1 directly to test all 3 effects on nextRound
+  // Stack flipped_draw, lead_weight, tax_audit & frozen_hand onto p1 to verify all effects on nextRound
   const p1Pre = await db.get(`matches/${matchId}/private/p1`);
-  p1Pre.flags.pvpIncomingHexes.push('lead_weight', 'flipped_draw');
+  p1Pre.flags.pvpIncomingHexes.push('lead_weight', 'flipped_draw', 'tax_audit', 'frozen_hand');
   await db.set(`matches/${matchId}/private/p1`, p1Pre);
 
   const nr1 = await h.submitActionHandler('p1', { matchId, action: { type: 'nextRound' } });
   assert.equal(nr1.ok, true);
   assert.equal(nr1.privateState.phase, 'playing');
-  // Yellow/Red base discards = 3 -> lead_weight lowers by 1
+  // Yellow base discards = 3 -> lead_weight lowers by 1
   assert.equal(nr1.privateState.discardsLeft, 2);
+  // frozen_hand reduces opening hand by 1 (8 -> 7, or 6 if hand_shackle also hit)
+  assert.ok(nr1.privateState.hand.length <= 7);
   // flipped_draw flips 2 cards face down
   const faceDownCount = nr1.privateState.hand.filter(cid => nr1.privateState.cards[cid].faceDown).length;
   assert.equal(faceDownCount, 2);
-  // phantom_tax reduces first hand chips by 20%
+  // phantom_tax reduces first hand chips by 20% and tax_audit deducts $1
   assert.equal(nr1.privateState.flags.pvpPhantomTaxActive, true);
+  const moneyBeforeTaxPlay = nr1.privateState.money;
   const firstPlay = await h.submitActionHandler('p1', {
     matchId, action: { type: 'play', cardIds: [nr1.privateState.hand[0]] }
   });
   assert.equal(firstPlay.ok, true);
   assert.equal(firstPlay.privateState.flags.pvpPhantomTaxActive, false);
+  assert.equal(firstPlay.privateState.money, moneyBeforeTaxPlay - 1);
   assert.ok(firstPlay.events.some(ev => ev.t === 'bossTrigger' && ev.bossId === 'phantom_tax'));
+  assert.ok(firstPlay.events.some(ev => ev.t === 'bossTrigger' && ev.bossId === 'tax_audit'));
 
-  // End round with p1 winning -> verify +$10 bounty payout
+  // End round with p1 winning -> verify +$12 bounty payout
   const p1Score = await db.get(`matches/${matchId}/private/p1`);
   p1Score.roundScore = 1500;
   await db.set(`matches/${matchId}/private/p1`, p1Score);
@@ -272,13 +311,15 @@ test('Full online flow: High-Roller Raise, post-showdown shop state, all 4 Tacti
   await h.submitActionHandler('p1', { matchId, action: { type: 'endRound' } });
   const sd2 = await h.submitActionHandler('p2', { matchId, action: { type: 'endRound' } });
   assert.equal(sd2.ok, true);
-  assert.equal(sd2.showdown.bountyAwarded, 10);
+  assert.equal(sd2.showdown.bountyAwarded, PVP.GOLD_BOUNTY_BONUS);
 });
 
-test('Local AI Sparring runs full deck-building loop (Raise -> Showdown -> Shop -> Hex -> Next Blind)', async () => {
+test('Local AI Sparring runs full deck-building loop (Raise -> Showdown -> Opening Augment -> Hex -> Next Blind)', async () => {
   const { createSparringMatch, applySparringAction } = await import('../src/pvp/pvp-client.js');
   const session = createSparringMatch({ playerDeck: 'yellow', playerName: '도전자', difficulty: 'highroller' });
   assert.equal(session.me.phase, 'playing');
+  // PvP starts with +$4 bonus (Yellow: $14 + $4 = $18)
+  assert.equal(session.me.money, 18);
 
   // Raise stakes
   const rRes = applySparringAction(session, { type: 'pvpRaise' });
@@ -292,6 +333,14 @@ test('Local AI Sparring runs full deck-building loop (Raise -> Showdown -> Shop 
   assert.equal(endRes.ok, true);
   assert.ok(endRes.showdown);
   assert.equal(session.me.phase, 'shop');
+  assert.equal(session.me.pvp.augmentPending, true);
+
+  // Pick Opening Augment
+  const augPick = applySparringAction(session, { type: 'pickAugment', augmentId: session.me.pvp.augmentChoices[0] });
+  assert.equal(augPick.ok, true);
+  if (session.me.phase === 'pack') {
+    applySparringAction(session, { type: 'packSkip' });
+  }
 
   // Buy Tactical Hex targeting bot and depart shop -> bot should receive active hex on its new blind!
   session.me.money = 30;

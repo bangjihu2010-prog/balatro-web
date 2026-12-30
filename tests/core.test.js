@@ -35,7 +35,8 @@ test('Catalog counts match design specification', () => {
   assert.equal(DATA.TAROTS.length, 22);
   assert.equal(DATA.PLANETS.length, 12);
   assert.equal(DATA.SPECTRALS.length, 14);
-  assert.equal(DATA.AUGMENTS.length, 7);
+  assert.equal(DATA.AUGMENTS.length, 14);
+  assert.equal(DATA.HEXES.length, 8);
 
   // Unique IDs everywhere
   for (const list of [DATA.DECKS, DATA.HANDS, DATA.JOKERS, DATA.BOSSES, DATA.PACKS, DATA.VOUCHERS, DATA.TAGS, DATA.TAROTS, DATA.PLANETS, DATA.SPECTRALS]) {
@@ -442,4 +443,53 @@ test('Shop Buy & Use works for non-targeted Tarot and Spectral cards', () => {
   assert.equal(bhRes.state.handLevels.pair.level, lvBefore + 1);
   assert.equal(bhRes.state.consumables.length, 0);
 });
+
+test('Auto-sort persists across draws/plays/discards and suit sort places highest ranks on the left', () => {
+  let s = newRun({ seed: 'AUTOSORT99', deckId: 'red' });
+  const r0 = applyAction(s, { type: 'selectBlind' });
+  assert.equal(r0.error, null);
+  s = r0.state;
+
+  // Default rank sort puts larger ranks on the left
+  assert.equal(s.handSort, 'rank');
+  for (let i = 1; i < s.hand.length; i++) {
+    assert.ok(s.cards[s.hand[i - 1]].rank >= s.cards[s.hand[i]].rank);
+  }
+
+  // Switch to suit sort -> persists across discard and play, with larger ranks on the left within each suit
+  const sSuit = applyAction(s, { type: 'sortHand', by: 'suit' });
+  assert.equal(sSuit.error, null);
+  s = sSuit.state;
+  assert.equal(s.handSort, 'suit');
+
+  const verifySuitDesc = (st) => {
+    const suitOrder = { S: 0, H: 1, C: 2, D: 3 };
+    for (let i = 1; i < st.hand.length; i++) {
+      const prev = st.cards[st.hand[i - 1]];
+      const cur = st.cards[st.hand[i]];
+      const prevS = suitOrder[prev.suit];
+      const curS = suitOrder[cur.suit];
+      assert.ok(prevS <= curS, `Expected suit order ${prev.suit} <= ${cur.suit}`);
+      if (prevS === curS) {
+        assert.ok(prev.rank >= cur.rank, `Expected descending rank within suit: ${prev.rank} >= ${cur.rank}`);
+      }
+    }
+  };
+  verifySuitDesc(s);
+
+  // Discard 3 cards -> newly drawn cards auto-sort in suit order (high-to-low)!
+  const afterDisc = applyAction(s, { type: 'discard', cardIds: s.hand.slice(0, 3) });
+  assert.equal(afterDisc.error, null);
+  s = afterDisc.state;
+  assert.equal(s.handSort, 'suit');
+  verifySuitDesc(s);
+
+  // Play 2 cards -> newly drawn cards STILL stay in suit order (high-to-low)!
+  const afterPlay = applyAction(s, { type: 'play', cardIds: s.hand.slice(0, 2) });
+  assert.equal(afterPlay.error, null);
+  s = afterPlay.state;
+  assert.equal(s.handSort, 'suit');
+  if (s.phase === 'playing') verifySuitDesc(s);
+});
+
 

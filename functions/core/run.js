@@ -10,7 +10,7 @@ import { DECK_MAP } from './data/decks.js';
 import { JOKER_MAP } from './data/jokers.js';
 import { PLANET_BY_HAND } from './data/consumables.js';
 import { createRng, generateSeedString, pick, shuffle } from './rng.js';
-import { buildDeckForRun, refreshDebuffs, isBossActive, getActiveBossId } from './cards.js';
+import { buildDeckForRun, refreshDebuffs, isBossActive, getActiveBossId, sortCardIds } from './cards.js';
 import {
   getModifiers, removeJoker, rerollIdolTarget, runJokerHook
 } from './jokers.js';
@@ -32,6 +32,7 @@ function drawCards(state, count, events = [], forceFaceDown = false) {
     drawn.push(cid);
   }
   if (drawn.length > 0) {
+    state.hand = sortCardIds(state, state.hand, state.handSort || 'rank');
     events.push({ t: 'draw', cardIds: drawn });
   }
   return drawn;
@@ -54,13 +55,32 @@ function applyCeruleanBell(state, events = []) {
 
 export function startBlind(state, events = []) {
   const blind = state.blinds[state.blindIndex];
+  if (!state.flags) state.flags = {};
+
+  // Reset per-round PvP flags & activate incoming opponent hexes/augments BEFORE computing mods/draw
+  state.flags.pvpActiveHexes = [];
+  state.flags.pvpPhantomTaxActive = false;
+  state.flags.pvpHexSentThisShop = false;
+  state.flags.pvpShopInflationActive = 0;
+  state.flags.pvpHandSizePenaltyActive = state.flags.pvpHandSizePenaltyNext || 0;
+  state.flags.pvpHandSizePenaltyNext = 0;
+  state.flags.pvpMultDrainActive = state.flags.pvpMultDrainNext || 0;
+  state.flags.pvpMultDrainNext = 0;
+  const extraHands = state.mode === 'pvp' ? (state.flags.pvpExtraHandsNext || 0) : 0;
+  state.flags.pvpExtraHandsNext = 0;
+
+  if (state.mode === 'pvp' && Array.isArray(state.flags.pvpIncomingHexes) && state.flags.pvpIncomingHexes.length > 0) {
+    state.flags.pvpActiveHexes = state.flags.pvpIncomingHexes.slice();
+    state.flags.pvpIncomingHexes = [];
+  }
+
   const mods = getModifiers(state);
 
   state.round += 1;
   state.roundScore = 0;
   state.roundHandsPlayed = 0;
   state.target = blind.target;
-  state.handsLeft = mods.hands;
+  state.handsLeft = mods.hands + extraHands;
   state.discardsLeft = mods.discards;
   state.played = [];
   state.discardPile = [];
@@ -114,14 +134,17 @@ export function startBlind(state, events = []) {
     events.push({ t: 'bossTrigger', bossId: 'crimson', text: `${JOKER_MAP[pickJ.id]?.name || '조커'} 비활성화!` });
   }
 
-  // Reset PvP per-round hex state and activate incoming opponent hexes
-  if (!state.flags) state.flags = {};
-  state.flags.pvpActiveHexes = [];
-  state.flags.pvpPhantomTaxActive = false;
-  state.flags.pvpHexSentThisShop = false;
-  if (state.mode === 'pvp' && Array.isArray(state.flags.pvpIncomingHexes) && state.flags.pvpIncomingHexes.length > 0) {
-    state.flags.pvpActiveHexes = state.flags.pvpIncomingHexes.slice();
-    state.flags.pvpIncomingHexes = [];
+  // Emit PvP active hex & augment round-start triggers
+  if (state.mode === 'pvp') {
+    if (extraHands > 0) {
+      events.push({ t: 'message', text: `❤️‍🩹 긴급 수혈 효과: 핸드 +${extraHands}회!`, tone: 'info' });
+    }
+    if (state.flags.pvpHandSizePenaltyActive > 0) {
+      events.push({ t: 'bossTrigger', bossId: 'hand_shackle', text: `상대 증강 [족쇄 딜링]: 손패 -${state.flags.pvpHandSizePenaltyActive}장!` });
+    }
+    if (state.flags.pvpMultDrainActive > 0) {
+      events.push({ t: 'bossTrigger', bossId: 'mult_drain', text: `상대 증강 [배수 착취]: 기본 배수 -${state.flags.pvpMultDrainActive}!` });
+    }
     if (state.flags.pvpActiveHexes.includes('lead_weight')) {
       state.discardsLeft = Math.max(1, state.discardsLeft - 1);
       events.push({ t: 'bossTrigger', bossId: 'lead_weight', text: '상대 방해 [납 추]: 버리기 -1회!' });
@@ -130,9 +153,27 @@ export function startBlind(state, events = []) {
       state.flags.pvpPhantomTaxActive = true;
       events.push({ t: 'bossTrigger', bossId: 'phantom_tax', text: '상대 방해 [유령 팁]: 첫 핸드 칩 -20%!' });
     }
+    if (state.flags.pvpActiveHexes.includes('tax_audit')) {
+      events.push({ t: 'bossTrigger', bossId: 'tax_audit', text: '상대 방해 [세무 조사]: 핸드마다 -$1!' });
+    }
+    if (state.flags.pvpActiveHexes.includes('frozen_hand')) {
+      events.push({ t: 'bossTrigger', bossId: 'frozen_hand', text: '상대 방해 [동결 손패]: 손패 크기 -1장!' });
+    }
+    if (state.flags.pvpActiveHexes.includes('rust_joker')) {
+      const candidates = (state.jokers || []).filter(j => !j.disabled);
+      if (candidates.length > 0) {
+        const victim = pick(state, 'pvp_rust_joker', candidates);
+        if (victim) {
+          victim.disabled = true;
+          if (!Array.isArray(state.flags.pvpDisabledJokers)) state.flags.pvpDisabledJokers = [];
+          if (!state.flags.pvpDisabledJokers.includes(victim.uid)) state.flags.pvpDisabledJokers.push(victim.uid);
+          events.push({ t: 'bossTrigger', bossId: 'rust_joker', text: `상대 방해 [조커 녹슬기]: ${JOKER_MAP[victim.id]?.name || '조커'} 비활성화!` });
+        }
+      }
+    }
   }
 
-  // Draw opening hand
+  // Draw opening hand (automatically sorted by state.handSort)
   drawCards(state, mods.handSize, events);
   // Consume one-round Juggle bonus after drawing opening hand
   if (state.flags.juggleBonus) state.flags.juggleBonus = 0;
@@ -178,7 +219,7 @@ function handleRoundWon(state, events = []) {
   // Run round-end joker hooks (Egg, Gros Michel, Cavendish, Perishable decay)
   runJokerHook(state, 'roundEnd', { won: true }, events);
 
-  // Clear temporary PvP disabled jokers & active hexes after round completes
+  // Clear temporary PvP disabled jokers & active hexes/debuffs after round completes
   if (state.flags?.pvpDisabledJokers?.length) {
     state.flags.pvpDisabledJokers = [];
     for (const j of state.jokers) j.disabled = false;
@@ -186,6 +227,8 @@ function handleRoundWon(state, events = []) {
   if (state.flags) {
     state.flags.pvpActiveHexes = [];
     state.flags.pvpPhantomTaxActive = false;
+    state.flags.pvpHandSizePenaltyActive = 0;
+    state.flags.pvpMultDrainActive = 0;
   }
 
   // Clear boss debuffs & face-down state
@@ -241,6 +284,8 @@ function handleRoundLost(state, events = []) {
     if (state.flags) {
       state.flags.pvpActiveHexes = [];
       state.flags.pvpPhantomTaxActive = false;
+      state.flags.pvpHandSizePenaltyActive = 0;
+      state.flags.pvpMultDrainActive = 0;
     }
     state.cashOut = calculateCashOut({ ...state, handsLeft: 0 });
     state.phase = 'pvpWaiting';
@@ -305,9 +350,10 @@ export function newRun({ deckId = 'red', stakeId = 1, seed = null, mode = 'singl
     round: 0,
     blindIndex: 0,
     blinds: [],
-    money: BASE_DEFAULTS.money + (resolvedDeck === 'yellow' ? 10 : 0),
+    money: BASE_DEFAULTS.money + (resolvedDeck === 'yellow' ? 10 : 0) + (mode === 'pvp' ? 4 : 0),
     handsLeft: BASE_DEFAULTS.hands,
     discardsLeft: BASE_DEFAULTS.discards,
+    handSort: 'rank',
     roundScore: 0,
     roundHandsPlayed: 0,
     target: 300,
@@ -348,7 +394,16 @@ export function newRun({ deckId = 'red', stakeId = 1, seed = null, mode = 'singl
       pvpActiveHexes: [],
       pvpPhantomTaxActive: false,
       pvpHexSentThisShop: false,
-      pvpSelfBounty: false
+      pvpSelfBounty: false,
+      pvpSelfBloodBet: false,
+      pvpInterestCapBonus: 0,
+      pvpExtraHandsNext: 0,
+      pvpHandSizePenaltyNext: 0,
+      pvpHandSizePenaltyActive: 0,
+      pvpMultDrainNext: 0,
+      pvpMultDrainActive: 0,
+      pvpShopInflationNext: 0,
+      pvpShopInflationActive: 0
     },
     stats: {
       handsPlayed: 0,
@@ -379,25 +434,6 @@ export function newRun({ deckId = 'red', stakeId = 1, seed = null, mode = 'singl
   rerollIdolTarget(state);
   buildBlindsForAnte(state);
   return state;
-}
-
-function sortCardIds(state, ids, by = 'rank') {
-  return ids.slice().sort((aId, bId) => {
-    const a = state.cards[aId];
-    const b = state.cards[bId];
-    if (!a || !b) return 0;
-    const aStone = a.enhancement === 'stone';
-    const bStone = b.enhancement === 'stone';
-    if (aStone !== bStone) return aStone ? 1 : -1;
-    if (by === 'suit') {
-      const sd = (SUIT_ORDER[a.suit] ?? 9) - (SUIT_ORDER[b.suit] ?? 9);
-      if (sd !== 0) return sd;
-      return b.rank - a.rank;
-    }
-    const rd = b.rank - a.rank;
-    if (rd !== 0) return rd;
-    return (SUIT_ORDER[a.suit] ?? 9) - (SUIT_ORDER[b.suit] ?? 9);
-  });
 }
 
 export function applyAction(inputState, action) {
@@ -576,6 +612,7 @@ export function applyAction(inputState, action) {
 
     case 'sortHand': {
       const by = action.by === 'suit' ? 'suit' : 'rank';
+      state.handSort = by;
       if (state.phase === 'pack' && state.pack?.hand) {
         state.pack.hand = sortCardIds(state, state.pack.hand, by);
       } else {
@@ -612,6 +649,11 @@ export function applyAction(inputState, action) {
       const err = executeConsumableEffect(state, con.kind, con.id, action.targets || [], events);
       if (err) return fail(err);
       state.consumables.splice(idx, 1);
+      if (state.phase === 'pack' && state.pack?.hand) {
+        state.pack.hand = sortCardIds(state, state.pack.hand.filter(id => Boolean(state.cards[id])), state.handSort || 'rank');
+      } else if (state.hand.length > 0) {
+        state.hand = sortCardIds(state, state.hand.filter(id => Boolean(state.cards[id])), state.handSort || 'rank');
+      }
       events.push({ t: 'consumableUsed', uid: con.uid, kind: con.kind, id: con.id });
       break;
     }

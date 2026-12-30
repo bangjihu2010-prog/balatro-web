@@ -140,6 +140,10 @@ export function getModifiers(state) {
   // Tag & spectral temp/perm mods
   handSize -= (state.flags?.ectoplasmUsed || 0);
   handSize += (state.flags?.juggleBonus || 0);
+  if (state.mode === 'pvp') {
+    const pvpPenalty = (state.flags?.pvpHandSizePenaltyActive || 0) + (state.flags?.pvpActiveHexes?.includes('frozen_hand') ? 1 : 0);
+    if (pvpPenalty > 0) handSize = Math.max(4, handSize - pvpPenalty);
+  }
 
   // Passive Jokers
   for (const j of state.jokers || []) {

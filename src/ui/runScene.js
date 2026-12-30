@@ -20,6 +20,7 @@ import * as fx from '../fx/index.js';
 export function renderRunScene(container, app) {
   const { state, view, selectedIds } = app;
   if (!state || !view) return;
+  document.querySelectorAll('.inline-action-strip').forEach(b => b.remove());
 
   const blind = view.blind || { type: 'small', name: '블라인드', target: state.target, reward: 0 };
   const isBoss = blind.type === 'boss';
@@ -30,6 +31,7 @@ export function renderRunScene(container, app) {
   // Live preview of currently selected hand
   const activeHandIds = state.phase === 'pack' && state.pack?.hand ? state.pack.hand : state.hand;
   const preview = state.phase === 'playing' ? previewHand(state, selectedIds) : null;
+  const activeSort = state.handSort === 'suit' ? 'suit' : 'rank';
 
   const hideHandForPanel = ['blindSelect', 'roundWon', 'shop', 'pvpWaiting'].includes(state.phase);
   container.innerHTML = `
@@ -149,8 +151,8 @@ export function renderRunScene(container, app) {
                       ${state.phase !== 'playing' || selectedIds.length === 0 || app.busy ? 'disabled' : ''}>
                 핸드 플레이 (${selectedIds.length})
               </button>
-              <button type="button" class="btn-casino btn-dark btn-sort" id="btn-sort-rank">숫자순</button>
-              <button type="button" class="btn-casino btn-dark btn-sort" id="btn-sort-suit">문양순</button>
+              <button type="button" class="btn-casino btn-dark btn-sort ${activeSort === 'rank' ? 'active' : ''}" id="btn-sort-rank" title="숫자 큰 순으로 자동 정렬 유지">숫자순</button>
+              <button type="button" class="btn-casino btn-dark btn-sort ${activeSort === 'suit' ? 'active' : ''}" id="btn-sort-suit" title="문양별 큰 숫자 순으로 자동 정렬 유지">문양순</button>
               <button type="button" class="btn-casino btn-mult btn-discard" id="btn-discard"
                       ${state.phase !== 'playing' || selectedIds.length === 0 || state.discardsLeft <= 0 || app.busy ? 'disabled' : ''}>
                 버리기 (${state.discardsLeft})
@@ -199,7 +201,8 @@ export function renderRunScene(container, app) {
     }
     el.addEventListener('click', () => {
       if (el.dataset.wasDragged || app.busy) return;
-      const existing = el.querySelector('.inline-action-strip');
+      const ownerKey = `joker:${j.uid}`;
+      const existing = document.querySelector(`.inline-action-strip[data-owner-key="${ownerKey}"]`);
       if (existing) {
         existing.remove();
         app.selectedJokerUid = null;
@@ -213,7 +216,7 @@ export function renderRunScene(container, app) {
         j.stickers?.eternal
           ? { label: '영원 (판매불가)', cls: 'btn-dark', disabled: true }
           : { label: `판매 +$${j.sellValue}`, cls: 'btn-mult', onClick: () => sellJoker(j) }
-      ]);
+      ], ownerKey);
     });
     jRack.appendChild(el);
   });
@@ -226,7 +229,8 @@ export function renderRunScene(container, app) {
     el.dataset.mk = `cons:${con.uid}`;
     el.addEventListener('click', () => {
       if (app.busy) return;
-      const existing = el.querySelector('.inline-action-strip');
+      const ownerKey = `cons:${con.uid}`;
+      const existing = document.querySelector(`.inline-action-strip[data-owner-key="${ownerKey}"]`);
       if (existing) {
         existing.remove();
         hideTooltipNow();
@@ -264,7 +268,7 @@ export function renderRunScene(container, app) {
             app.dispatch({ type: 'sellConsumable', uid: con.uid });
           }
         }
-      ]);
+      ], ownerKey);
     });
     cRack.appendChild(el);
   });
@@ -427,10 +431,11 @@ export function syncSelectionUI(app, { deselectedId = null, selectedId = null } 
   }
 }
 
-function showCardActionStrip(cardEl, actions = []) {
+function showCardActionStrip(cardEl, actions = [], ownerKey = '') {
   document.querySelectorAll('.inline-action-strip').forEach(b => b.remove());
   const strip = document.createElement('div');
   strip.className = 'inline-action-strip';
+  if (ownerKey) strip.dataset.ownerKey = ownerKey;
   actions.forEach((act) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -444,5 +449,19 @@ function showCardActionStrip(cardEl, actions = []) {
     });
     strip.appendChild(btn);
   });
-  cardEl.appendChild(strip);
+
+  // Mount to body (fixed top-layer portal) so .rack-cards overflow never clips Sell/Use buttons
+  document.body.appendChild(strip);
+  const r = cardEl.getBoundingClientRect();
+  const s = strip.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  let left = r.left + r.width / 2 - s.width / 2;
+  let top = r.bottom + 8;
+  if (top + s.height > vh - 8) {
+    top = Math.max(8, r.top - s.height - 8);
+  }
+  left = Math.max(8, Math.min(vw - s.width - 8, left));
+  strip.style.left = `${Math.round(left)}px`;
+  strip.style.top = `${Math.round(top)}px`;
 }

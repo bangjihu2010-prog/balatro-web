@@ -241,7 +241,7 @@ try {
   await page.screenshot({ path: `${outDir}/laptop_1280_shop.png` });
   await checkOverflow('laptop_1280_shop');
 
-  // PvP Shop fit on 1280×720
+  // PvP Shop fit on 1280×720 (pick Opening Augment first!)
   await page.evaluate(() => window.__app.openPvp());
   await new Promise(r => setTimeout(r, 350));
   await page.click('#pvp-spar');
@@ -249,12 +249,20 @@ try {
   await page.click('#btn-pvp-end-round');
   await page.waitForFunction(() => !window.__app.busy && Boolean(document.getElementById('pvp-sd-bd')), { timeout: 12000 });
   await page.click('#pvp-sd-next');
-  await new Promise(r => setTimeout(r, 400));
+  await new Promise(r => setTimeout(r, 350));
+  if (await page.$('#pvp-aug-bd [data-aug]')) {
+    await page.click('#pvp-aug-bd [data-aug]');
+    await new Promise(r => setTimeout(r, 400));
+    if (await page.$('#btn-pack-skip')) {
+      await page.click('#btn-pack-skip');
+      await new Promise(r => setTimeout(r, 350));
+    }
+  }
   await checkPanelNoClip('laptop_1280_pvp_shop');
   await page.screenshot({ path: `${outDir}/laptop_1280_pvp_shop.png` });
   await checkOverflow('laptop_1280_pvp_shop');
 
-  // ── 2. Desktop 1920×1080 Showcase + Safe Joker/Consumable Strips ──────────
+  // ── 2. Desktop 1920×1080 Showcase + Unclipped Floating Joker/Consumable Strips ──
   await page.setViewport({ width: 1920, height: 1080 });
   await page.evaluate(async () => {
     const app = window.__app;
@@ -279,26 +287,34 @@ try {
   await page.screenshot({ path: `${outDir}/pc_play.png` });
   await checkOverflow('pc_play');
 
-  // Safe Joker & Consumable inline action strips (NO accidental double-click sell / instant consume!)
+  // Safe Joker & Consumable floating action strips (mounted on body -> ZERO rack clipping & NO accidental sell/consume!)
   const stripChecks = await page.evaluate(() => {
     const j0 = document.querySelector('#joker-rack .card-wrap');
     const jBefore = window.__app.state.jokers.length;
     j0.click();
-    const jStrip = Boolean(j0.querySelector('.inline-action-strip'));
+    const jStripEl = document.querySelector('body > .inline-action-strip');
+    const jRect = jStripEl ? jStripEl.getBoundingClientRect() : null;
+    const jHit = jRect ? document.elementFromPoint(jRect.left + jRect.width / 2, jRect.top + jRect.height / 2) : null;
+    const jStrip = Boolean(jStripEl && jRect.height >= 36 && jHit && jStripEl.contains(jHit));
     // Second click closes strip instead of selling!
     j0.click();
+    const jClosed = !document.querySelector('body > .inline-action-strip');
     const jAfter = window.__app.state.jokers.length;
 
     const c0 = document.querySelector('#cons-rack .card-wrap');
     const cBefore = window.__app.state.consumables.length;
     c0.click();
-    const cBtns = [...(c0.querySelectorAll('.inline-action-strip button') || [])].map(b => b.textContent.trim());
+    const cStripEl = document.querySelector('body > .inline-action-strip');
+    const cRect = cStripEl ? cStripEl.getBoundingClientRect() : null;
+    const cHit = cRect ? document.elementFromPoint(cRect.left + cRect.width / 2, cRect.top + cRect.height / 2) : null;
+    const cBtns = [...(cStripEl?.querySelectorAll('button') || [])].map(b => b.textContent.trim());
+    const cUnclipped = Boolean(cStripEl && cRect.height >= 36 && cHit && cStripEl.contains(cHit));
     const cAfter = window.__app.state.consumables.length;
-    return { jStrip, jKept: jBefore === jAfter, cBtns, cKept: cBefore === cAfter };
+    return { jStrip, jClosed, jKept: jBefore === jAfter, cBtns, cUnclipped, cKept: cBefore === cAfter };
   });
   console.log('Safe rack strips:', stripChecks);
-  if (!stripChecks.jStrip || !stripChecks.jKept) errors.push(`JOKER_STRIP_FAIL: ${JSON.stringify(stripChecks)}`);
-  if (!stripChecks.cKept || stripChecks.cBtns.length !== 2) errors.push(`CONS_STRIP_FAIL: ${JSON.stringify(stripChecks)}`);
+  if (!stripChecks.jStrip || !stripChecks.jClosed || !stripChecks.jKept) errors.push(`JOKER_STRIP_FAIL: ${JSON.stringify(stripChecks)}`);
+  if (!stripChecks.cKept || !stripChecks.cUnclipped || stripChecks.cBtns.length !== 2) errors.push(`CONS_STRIP_FAIL: ${JSON.stringify(stripChecks)}`);
 
   // Clear selections and run Desktop 1920 card feel check
   await page.evaluate(() => {

@@ -40,6 +40,9 @@ export function previewHand(state, cardIds) {
     chips = Math.max(1, Math.floor(chips / 2));
     mult = Math.max(1, Math.floor(mult / 2));
   }
+  if (state.mode === 'pvp' && (state.flags?.pvpMultDrainActive || 0) > 0) {
+    mult = Math.max(1, mult - state.flags.pvpMultDrainActive);
+  }
 
   return {
     handId: evalRes.handId,
@@ -81,6 +84,13 @@ export function scorePlay(state, playedIds) {
     state.money -= loss;
     events.push({ t: 'bossTrigger', bossId: 'tooth', text: `-$${loss}` });
     events.push({ t: 'money', amount: -loss, total: state.money, src: { kind: 'boss', id: 'tooth' } });
+  }
+
+  // PvP Hex: Tax Audit deducts $1 per hand played
+  if (state.mode === 'pvp' && state.flags?.pvpActiveHexes?.includes('tax_audit') && (state.money || 0) > 0) {
+    state.money = Math.max(0, state.money - 1);
+    events.push({ t: 'bossTrigger', bossId: 'tax_audit', text: '세무 조사: -$1' });
+    events.push({ t: 'money', amount: -1, total: state.money, src: { kind: 'pvp_hex', id: 'tax_audit' } });
   }
 
   // Pre-scoring joker hooks (DNA)
@@ -135,6 +145,11 @@ export function scorePlay(state, playedIds) {
     chips = Math.max(1, Math.floor(chips / 2));
     mult = Math.max(1, Math.floor(mult / 2));
     events.push({ t: 'bossTrigger', bossId: 'flint', text: '기본 칩·배수 절반!' });
+  }
+
+  if (state.mode === 'pvp' && (state.flags?.pvpMultDrainActive || 0) > 0) {
+    mult = Math.max(1, mult - state.flags.pvpMultDrainActive);
+    events.push({ t: 'bossTrigger', bossId: 'mult_drain', text: `배수 착취: 기본 배수 -${state.flags.pvpMultDrainActive}` });
   }
 
   events.push({

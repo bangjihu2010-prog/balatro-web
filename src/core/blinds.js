@@ -69,7 +69,10 @@ export function buildBlindsForAnte(state) {
   const tag2Pool = TAG_DEFS.filter(t => t.id !== tag1);
   const tag2 = pick(state, 'tags', tag2Pool)?.id || 'investment';
 
-  const smallReward = state.stakeId >= 2 ? 0 : BLIND_REWARDS.small;
+  const isPvp = state.mode === 'pvp';
+  const smallReward = isPvp ? 5 : (state.stakeId >= 2 ? 0 : BLIND_REWARDS.small);
+  const bigReward = isPvp ? 6 : BLIND_REWARDS.big;
+  const bossReward = isPvp ? 8 : BLIND_REWARDS.boss;
   state.blinds = [
     {
       type: 'small',
@@ -83,7 +86,7 @@ export function buildBlindsForAnte(state) {
       type: 'big',
       name: '빅 블라인드',
       target: computeBlindTarget(state, 'big'),
-      reward: BLIND_REWARDS.big,
+      reward: bigReward,
       tag: tag2,
       state: 'upcoming'
     },
@@ -92,7 +95,7 @@ export function buildBlindsForAnte(state) {
       name: BOSS_MAP[bossId]?.name || '보스 블라인드',
       bossId,
       target: computeBlindTarget(state, 'boss', bossId),
-      reward: BLIND_REWARDS.boss,
+      reward: bossReward,
       tag: null,
       state: 'upcoming'
     }

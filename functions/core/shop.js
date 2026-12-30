@@ -20,7 +20,8 @@ export function applyPriceDiscount(state, rawPrice) {
   let mult = 1;
   if (state.vouchers?.includes('liquidation')) mult = 0.5;
   else if (state.vouchers?.includes('clearance')) mult = 0.75;
-  return Math.max(1, Math.floor(rawPrice * mult));
+  const inflation = state.mode === 'pvp' ? (state.flags?.pvpShopInflationActive || 0) : 0;
+  return Math.max(1, Math.floor(rawPrice * mult) + inflation);
 }
 
 export function getShopCardSlots(state) {
@@ -132,6 +133,16 @@ function generateAnteVoucher(state) {
 }
 
 export function enterShop(state, events = []) {
+  // Activate pending PvP inflation_curse surcharge for this shop visit
+  if (state.mode === 'pvp') {
+    if (!state.flags) state.flags = {};
+    state.flags.pvpShopInflationActive = state.flags.pvpShopInflationNext || 0;
+    state.flags.pvpShopInflationNext = 0;
+    if (state.flags.pvpShopInflationActive > 0) {
+      events.push({ t: 'bossTrigger', bossId: 'inflation_curse', text: `상대 증강 [인플레이션]: 상점 가격 +$${state.flags.pvpShopInflationActive}!` });
+    }
+  }
+
   // Check deferred shop tags
   let freeCoupon = false;
   let d6FreeReroll = false;

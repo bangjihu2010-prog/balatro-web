@@ -164,29 +164,37 @@ export function createHandlers(db, options = {}) {
       { uid: uidB, hp: privB.pvp.hp, roundScore: privB.roundScore, target: privB.target },
       pub.ante,
       pub.blindIndex,
-      { stakesMult: stakes.mult }
+      {
+        stakesMult: stakes.mult,
+        bloodBetA: Boolean(privA.flags?.pvpSelfBloodBet),
+        bloodBetB: Boolean(privB.flags?.pvpSelfBloodBet)
+      }
     );
 
     privA.pvp.hp = sd.hpAfter[uidA];
     privB.pvp.hp = sd.hpAfter[uidB];
 
-    // Award showdown pot and self bounty to round winner
+    // Award showdown win bonus, pot and self bounty to round winner
     let potAwarded = 0;
     let bountyAwarded = 0;
     if (sd.roundWinnerUid) {
       const winPriv = sd.roundWinnerUid === uidA ? privA : privB;
+      if ((sd.winBonus || 0) > 0) {
+        winPriv.money = (winPriv.money || 0) + sd.winBonus;
+      }
       if (stakes.pot > 0) {
         winPriv.money = (winPriv.money || 0) + stakes.pot;
         potAwarded = stakes.pot;
       }
       if (winPriv.flags?.pvpSelfBounty) {
-        winPriv.money = (winPriv.money || 0) + 10;
-        bountyAwarded = 10;
+        winPriv.money = (winPriv.money || 0) + PVP.GOLD_BOUNTY_BONUS;
+        bountyAwarded = PVP.GOLD_BOUNTY_BONUS;
       }
     }
     for (const st of [privA, privB]) {
       if (!st.flags) st.flags = {};
       st.flags.pvpSelfBounty = false;
+      st.flags.pvpSelfBloodBet = false;
       st.flags.pvpHexSentThisShop = false;
     }
 
@@ -220,17 +228,19 @@ export function createHandlers(db, options = {}) {
       return { ok: true, showdown: sdRecord, matchOver: true };
     }
 
-    // Advance both players into Shop, then next Blind (with Ante 2/4/6 Augment picks!)
-    const wasBoss = pub.blindIndex === 2;
-    const nextAnte = wasBoss ? pub.ante + 1 : pub.ante;
-    const nextBlindIdx = wasBoss ? 0 : pub.blindIndex + 1;
+    // Advance both players into Shop, then next Blind (with Opening + Ante 2..8 Augment drafts!)
+    const prevAnte = pub.ante;
+    const prevBlindIdx = pub.blindIndex;
+    const wasBoss = prevBlindIdx === 2;
+    const nextAnte = wasBoss ? prevAnte + 1 : prevAnte;
+    const nextBlindIdx = wasBoss ? 0 : prevBlindIdx + 1;
 
     for (const st of [privA, privB]) {
       const cash = st.cashOut?.total || 0;
       st.money += cash;
       st.cashOut = null;
       advanceBlindPointer(st);
-      if (wasBoss && PVP.AUGMENT_ANTES.includes(nextAnte)) {
+      if (PVP.shouldTriggerAugment(prevAnte, prevBlindIdx, nextAnte)) {
         st.pvp.augmentPending = true;
         st.pvp.augmentChoices = PVP.rollAugmentChoices(nextAnte, st.flags.pvpPickedAugments, st);
       }

@@ -183,7 +183,7 @@ test('Direct RTDB: simultaneous High-Roller Raises, Showdown, Pot payout & idemp
   assert.equal(guestSt.phase, 'shop');
   assert.equal(guestSt.pvp.hp, 100 - gEnd.showdown.damage);
 
-  // Host reconciles resolved showdown from RTDB -> receives +$10 pot & enters Shop
+  // Host reconciles resolved showdown from RTDB -> receives +$10 pot + $3 win bonus & enters Shop
   const hostMoneyBefore = hostSt.money;
   const hostCashBefore = hostSt.cashOut?.total || 0;
   const showdownsMap = await db.get(`pvpMatches/${h.matchId}/showdowns`);
@@ -192,7 +192,7 @@ test('Direct RTDB: simultaneous High-Roller Raises, Showdown, Pot payout & idemp
   assert.ok(rec1.appliedShowdown);
   hostSt = rec1.state;
   assert.equal(hostSt.phase, 'shop');
-  assert.equal(hostSt.money, hostMoneyBefore + hostCashBefore + 10);
+  assert.equal(hostSt.money, hostMoneyBefore + hostCashBefore + 10 + 3);
 
   // Reconciling a second time is strictly idempotent
   const rec2 = await eng.reconcileState('u_host', h.matchId, meta, hostSt, { showdownsMap });
@@ -214,7 +214,7 @@ test('Direct RTDB: Tactical Hexes via inbox, Ante 2 Attack Augment vs Insurance 
   let stB = j.privateState;
   const meta = h.meta;
 
-  // Finish Ante 1 Blind 0 -> Shop
+  // Finish Ante 1 Blind 0 -> Shop (triggers Opening Augment Draft!)
   stA = (await eng.submitAction('u_a', h.matchId, stA, meta, { type: 'endRound' })).privateState;
   const gEnd0 = await eng.submitAction('u_b', j.matchId, stB, meta, { type: 'endRound' });
   stB = gEnd0.privateState;
@@ -223,6 +223,14 @@ test('Direct RTDB: Tactical Hexes via inbox, Ante 2 Attack Augment vs Insurance 
   })).state;
   assert.equal(stA.phase, 'shop');
   assert.equal(stB.phase, 'shop');
+  assert.equal(stA.pvp.augmentPending, true);
+  assert.equal(stB.pvp.augmentPending, true);
+
+  // Pick Opening Augment for both players (skip any granted pack to return cleanly to shop)
+  stA = (await eng.submitAction('u_a', h.matchId, stA, meta, { type: 'pickAugment', augmentId: stA.pvp.augmentChoices[0] })).privateState;
+  if (stA.phase === 'pack') stA = (await eng.submitAction('u_a', h.matchId, stA, meta, { type: 'packSkip' })).privateState;
+  stB = (await eng.submitAction('u_b', j.matchId, stB, meta, { type: 'pickAugment', augmentId: stB.pvp.augmentChoices[0] })).privateState;
+  if (stB.phase === 'pack') stB = (await eng.submitAction('u_b', j.matchId, stB, meta, { type: 'packSkip' })).privateState;
 
   // Player A sends `lead_weight` Tactical Hex to Player B
   stA.money = 25;
@@ -247,11 +255,15 @@ test('Direct RTDB: Tactical Hexes via inbox, Ante 2 Attack Augment vs Insurance 
   // Simulate Ante 2 Augment Draft: B arms Insurance Cert, A fires Reroll Tax -> blocked + $10 refund + notice to A!
   stA.phase = 'shop';
   stA.ante = 2;
+  stA.flags.pvpPickedAugments = [];
   stA.pvp.augmentPending = true;
   stA.pvp.augmentChoices = ['reroll_tax', 'amber_shard', 'golden_supply'];
 
   stB.phase = 'shop';
   stB.ante = 2;
+  stB.flags.pvpPickedAugments = [];
+  stB.flags.pvpInsurance = 0;
+  stB.flags.pvpRerollTax = 0;
   stB.pvp.augmentPending = true;
   stB.pvp.augmentChoices = ['insurance_cert', 'joker_lottery', 'black_market'];
   addJoker(stB, 'joker');

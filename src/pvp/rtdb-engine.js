@@ -64,18 +64,7 @@ export function syncSharedBoss(state, matchSeed) {
 }
 
 export function ensureDirectFlags(state) {
-  if (!state.flags) state.flags = {};
-  if (!Array.isArray(state.flags.pvpPickedAugments)) state.flags.pvpPickedAugments = [];
-  if (!Array.isArray(state.flags.pvpDisabledJokers)) state.flags.pvpDisabledJokers = [];
-  if (typeof state.flags.pvpRerollTax !== 'number') state.flags.pvpRerollTax = 0;
-  if (typeof state.flags.pvpInsurance !== 'number') state.flags.pvpInsurance = 0;
-  if (typeof state.flags.pvpFreeJoker !== 'boolean') state.flags.pvpFreeJoker = false;
-  if (!Array.isArray(state.flags.pvpPendingPacks)) state.flags.pvpPendingPacks = [];
-  if (!Array.isArray(state.flags.pvpIncomingHexes)) state.flags.pvpIncomingHexes = [];
-  if (!Array.isArray(state.flags.pvpActiveHexes)) state.flags.pvpActiveHexes = [];
-  if (typeof state.flags.pvpPhantomTaxActive !== 'boolean') state.flags.pvpPhantomTaxActive = false;
-  if (typeof state.flags.pvpHexSentThisShop !== 'boolean') state.flags.pvpHexSentThisShop = false;
-  if (typeof state.flags.pvpSelfBounty !== 'boolean') state.flags.pvpSelfBounty = false;
+  PVP.ensurePvpFlags(state);
   if (!Array.isArray(state.flags.pvpProcessedInboxIds)) state.flags.pvpProcessedInboxIds = [];
   if (!Array.isArray(state.flags.pvpResolvedRounds)) state.flags.pvpResolvedRounds = [];
 }
@@ -108,6 +97,9 @@ export function summarizeDirectPlayer(state, displayName, uid) {
     incomingHexes: state.flags?.pvpIncomingHexes || [],
     activeHexes: state.flags?.pvpActiveHexes || [],
     selfBounty: Boolean(state.flags?.pvpSelfBounty),
+    selfBloodBet: Boolean(state.flags?.pvpSelfBloodBet),
+    handSizePenalty: state.flags?.pvpHandSizePenaltyActive || 0,
+    multDrain: state.flags?.pvpMultDrainActive || 0,
     hexSentThisShop: Boolean(state.flags?.pvpHexSentThisShop),
     freeJoker: Boolean(state.flags?.pvpFreeJoker),
     ready: state.phase === 'pvpWaiting',
@@ -338,6 +330,23 @@ export function applyInboxEventsToState(stateInput, inboxObj) {
         }
         events.push({ t: 'rerollTaxApplied', amount: 3, totalTax: state.flags.pvpRerollTax });
         events.push({ t: 'message', text: '💸 상대 [리롤 세금]! 상점 리롤 비용 영구 +$3', tone: 'boss' });
+      } else if (item.augmentId === 'hand_shackle') {
+        state.flags.pvpHandSizePenaltyNext += 1;
+        events.push({ t: 'handShackleApplied', amount: 1 });
+        events.push({ t: 'message', text: '⛓️ 상대 [족쇄 딜링]! 다음 라운드 손패 크기 -1장', tone: 'boss' });
+      } else if (item.augmentId === 'inflation_curse') {
+        if (state.phase === 'shop' && state.shop) {
+          state.flags.pvpShopInflationActive = (state.flags.pvpShopInflationActive || 0) + 2;
+          PVP.applyShopInflationImmediate(state, 2);
+        } else {
+          state.flags.pvpShopInflationNext += 2;
+        }
+        events.push({ t: 'inflationCurseApplied', amount: 2 });
+        events.push({ t: 'message', text: '📈 상대 [인플레이션]! 상점 가격 +$2 인상', tone: 'boss' });
+      } else if (item.augmentId === 'mult_drain') {
+        state.flags.pvpMultDrainNext += 2;
+        events.push({ t: 'multDrainApplied', amount: 2 });
+        events.push({ t: 'message', text: '🩸 상대 [배수 착취]! 다음 라운드 기본 배수 -2', tone: 'boss' });
       }
     } else if (item.type === 'notice' && item.text) {
       events.push({ t: 'message', text: item.text, tone: item.tone || 'info' });
@@ -365,23 +374,27 @@ export function applyShowdownToState(uid, meta, stateInput, sd) {
   }
 
   if (sd.roundWinnerUid === uid) {
+    if ((sd.winBonus || 0) > 0) state.money = (state.money || 0) + sd.winBonus;
     if ((sd.potAwarded || 0) > 0) state.money = (state.money || 0) + sd.potAwarded;
     if ((sd.bountyAwarded || 0) > 0) state.money = (state.money || 0) + sd.bountyAwarded;
   }
 
   state.flags.pvpSelfBounty = false;
+  state.flags.pvpSelfBloodBet = false;
   state.flags.pvpHexSentThisShop = false;
 
   if (!sd.matchOver) {
     const cash = state.cashOut?.total || 0;
     state.money = (state.money || 0) + cash;
     state.cashOut = null;
-    const wasBoss = state.blindIndex === 2;
+    const prevAnte = state.ante;
+    const prevBlindIndex = state.blindIndex;
+    const wasBoss = prevBlindIndex === 2;
     advanceBlindPointer(state);
     if (wasBoss && meta?.matchSeed) {
       syncSharedBoss(state, meta.matchSeed);
     }
-    if (wasBoss && PVP.AUGMENT_ANTES.includes(state.ante)) {
+    if (PVP.shouldTriggerAugment(prevAnte, prevBlindIndex, state.ante)) {
       state.pvp.augmentPending = true;
       state.pvp.augmentChoices = PVP.rollAugmentChoices(state.ante, state.flags.pvpPickedAugments, state);
     }
@@ -770,7 +783,11 @@ export function createDirectPvpEngine(db, options = {}) {
       { uid: uidB, hp: subB.hpBefore, roundScore: subB.roundScore, target: subB.target },
       ante,
       blindIndex,
-      { stakesMult: stakes.mult }
+      {
+        stakesMult: stakes.mult,
+        bloodBetA: Boolean(subA.selfBloodBet),
+        bloodBetB: Boolean(subB.selfBloodBet)
+      }
     );
 
     let potAwarded = 0;
@@ -778,7 +795,7 @@ export function createDirectPvpEngine(db, options = {}) {
     if (sd.roundWinnerUid) {
       const winSub = sd.roundWinnerUid === uidA ? subA : subB;
       if (stakes.pot > 0) potAwarded = stakes.pot;
-      if (winSub.selfBounty) bountyAwarded = 10;
+      if (winSub.selfBounty) bountyAwarded = PVP.GOLD_BOUNTY_BONUS;
     }
 
     const sdRecord = {
@@ -843,7 +860,7 @@ export function createDirectPvpEngine(db, options = {}) {
       if (!res.ok) return { ok: false, error: res.error };
       nextState = res.actor;
       events = res.events;
-      if (action.hexId !== 'gold_bounty') {
+      if (PVP.HEX_MAP[action.hexId]?.target === 'opponent') {
         const id = nextEventId('hex', uid);
         await db.set(`pvpMatches/${matchId}/inbox/${oppUid}/${id}`, {
           id,
@@ -924,6 +941,7 @@ export function createDirectPvpEngine(db, options = {}) {
         target: nextState.target || 300,
         hpBefore: nextState.pvp?.hp ?? PVP.PVP_MAX_HP,
         selfBounty: Boolean(nextState.flags?.pvpSelfBounty),
+        selfBloodBet: Boolean(nextState.flags?.pvpSelfBloodBet),
         submittedAt: nowFn()
       });
 

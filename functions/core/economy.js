@@ -6,19 +6,27 @@ import { BLIND_REWARDS } from './constants.js';
 import { resolveEffectiveJoker } from './jokers.js';
 
 export function getInterestCap(state) {
-  if (state.vouchers?.includes('money_tree')) return 20;
-  if (state.vouchers?.includes('seed_money')) return 10;
-  return 5;
+  let cap = state.mode === 'pvp' ? 6 : 5;
+  if (state.vouchers?.includes('money_tree')) cap = Math.max(cap, 20);
+  else if (state.vouchers?.includes('seed_money')) cap = Math.max(cap, 10);
+  if (state.mode === 'pvp' && state.flags?.pvpInterestCapBonus) {
+    cap += state.flags.pvpInterestCapBonus;
+  }
+  return cap;
 }
+
+const PVP_BLIND_STIPENDS = { small: 5, big: 6, boss: 8 };
 
 export function calculateCashOut(state) {
   const rows = [];
   const blind = state.blinds?.[state.blindIndex] || { type: 'small', reward: BLIND_REWARDS.small };
 
-  // 1. Blind reward
-  const blindReward = typeof blind.reward === 'number'
-    ? blind.reward
-    : (blind.type === 'small' && state.stakeId >= 2 ? 0 : (BLIND_REWARDS[blind.type] ?? 3));
+  // 1. Blind reward (PvP grants a higher round stipend so players can actively buy jokers, raises & hexes)
+  const blindReward = state.mode === 'pvp'
+    ? (PVP_BLIND_STIPENDS[blind.type] ?? 5)
+    : (typeof blind.reward === 'number'
+      ? blind.reward
+      : (blind.type === 'small' && state.stakeId >= 2 ? 0 : (BLIND_REWARDS[blind.type] ?? 3)));
   rows.push({
     label: blind.type === 'boss' ? '보스 블라인드 보상' : blind.type === 'big' ? '빅 블라인드 보상' : '스몰 블라인드 보상',
     amount: blindReward,
@@ -28,7 +36,9 @@ export function calculateCashOut(state) {
   // 2. Remaining hands
   const handsLeft = Math.max(0, state.handsLeft || 0);
   if (handsLeft > 0) {
-    const perHand = state.deckId === 'green' ? 2 : 1;
+    const perHand = state.mode === 'pvp'
+      ? (state.deckId === 'green' ? 3 : 2)
+      : (state.deckId === 'green' ? 2 : 1);
     rows.push({
       label: `남은 핸드 (${handsLeft}회 × $${perHand})`,
       amount: handsLeft * perHand,

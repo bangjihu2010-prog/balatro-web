@@ -769,24 +769,33 @@ body.crt-on::after {
 .run-scene.phase-modal-open .hand-dock { display: none; }
 .run-scene.phase-modal-open .table-area { grid-template-rows: auto 1fr; }
 
-/* Inline safe action strip for Jokers & Consumables */
+/* Floating safe action popover for Jokers & Consumables (fixed on body — never clipped by racks) */
 .inline-action-strip {
-  position: absolute;
-  bottom: -24px;
-  left: 50%;
-  transform: translateX(-50%);
+  position: fixed;
   display: flex;
   align-items: center;
-  gap: 4px;
-  z-index: 48;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(38, 17, 11, 0.98), rgba(18, 8, 6, 0.98));
+  border: 1.5px solid var(--brass-500);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(242, 193, 78, 0.25);
+  z-index: 120;
   white-space: nowrap;
 }
 .inline-action-strip .btn-casino {
-  min-height: 26px;
-  padding: 2px 8px;
-  font-size: 10.5px;
-  border-radius: 7px;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.7);
+  min-height: 34px;
+  padding: 6px 13px;
+  font-size: 12.5px;
+  font-weight: 800;
+  border-radius: 8px;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
+}
+.action-bar .btn-sort.active {
+  border-color: var(--brass-300);
+  color: var(--brass-100);
+  background: linear-gradient(180deg, #4b2d18, #28150b);
+  box-shadow: 0 0 10px rgba(242, 193, 78, 0.35), inset 0 1px 0 rgba(255, 240, 190, 0.25);
 }
 
 #tooltip {

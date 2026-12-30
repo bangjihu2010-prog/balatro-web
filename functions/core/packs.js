@@ -5,7 +5,7 @@ import { RANKS, SUITS } from './constants.js';
 import { PACK_MAP } from './data/packs.js';
 import { SPECTRAL_DEFS } from './data/consumables.js';
 import { chance, pick, random, shuffle } from './rng.js';
-import { makeCard, nextUid } from './cards.js';
+import { makeCard, nextUid, sortCardIds } from './cards.js';
 import { addJoker, getModifiers, runJokerHook } from './jokers.js';
 import {
   executeConsumableEffect, rollEdition, rollRandomJokerId, rollRandomPlanetId, rollRandomTarotId
@@ -85,7 +85,7 @@ export function openBoosterPack(state, packId, events = []) {
     const allIds = Object.keys(state.cards);
     const shuffled = shuffle(state, 'pack_hand', allIds);
     const handSize = getModifiers(state).handSize;
-    packHand = shuffled.slice(0, Math.min(handSize, shuffled.length));
+    packHand = sortCardIds(state, shuffled.slice(0, Math.min(handSize, shuffled.length)), state.handSort || 'rank');
   }
 
   const returnPhase = state.phase;
@@ -131,6 +131,8 @@ export function pickFromPack(state, index, targets = [], events = []) {
     state.pack = null;
     state.phase = ret;
     events.push({ t: 'phase', from: 'pack', to: ret });
+  } else if (Array.isArray(state.pack.hand) && state.pack.hand.length > 0) {
+    state.pack.hand = sortCardIds(state, state.pack.hand.filter(id => Boolean(state.cards[id])), state.handSort || 'rank');
   }
   return null;
 }

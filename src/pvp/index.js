@@ -185,7 +185,7 @@ function renderLobby(root, app) {
           <div class="pvp-box pvp-box-featured">
             <div class="shop-section-label">실제 친구 1대1 · 6자리 방 코드 대전</div>
             <p style="margin:0;font-size:12.5px;color:rgba(243,234,214,0.82);line-height:1.45">
-              실시간 HP/조커 정찰 · 하이 롤러 레이즈 · 전술 방해 4종 · 앤티 2/4/6 증강 · 90초 재접속
+              실시간 HP/조커 정찰 · 레이즈 · 전술 방해 8종 · 오프닝+매 앤티 증강 14종 · 90초 재접속
             </p>
             <button type="button" class="btn-casino btn-brass" id="pvp-create" ${lobbyBusy ? 'disabled' : ''}>
               ${lobbyBusy ? '연결 중…' : '새 방 만들기 (6자리 코드)'}
@@ -205,8 +205,8 @@ function renderLobby(root, app) {
             </div>
             <div class="pvp-features-list">
               <span>🔥 <strong>하이 롤러 레이즈</strong> ($3 · 판돈 ×1.5 / ×2)</span>
-              <span>👻 <strong>전술 방해 패 4종</strong> (상점 라운드당 1회)</span>
-              <span>✦ <strong>앤티 2·4·6 증강 7종</strong> + 풀 상점/부스터 팩</span>
+              <span>👻 <strong>전술 방해 패 8종</strong> (상점 라운드당 1회)</span>
+              <span>✦ <strong>증강 14종</strong> (오프닝 + 매 앤티) + 빠른 수금</span>
             </div>
             <button type="button" class="btn-casino btn-emerald" id="pvp-spar" style="font-size:16px;padding:12px">
               AI 1대1 실전 듀얼 시작 ▶
@@ -503,10 +503,13 @@ export function startPvpSession(app, config) {
         return h ? `<span class="pvp-mini-pill hex">${h.icon} ${h.name}</span>` : '';
       }).join('');
       const myBuffPills = [
-        me?.selfBounty ? `<span class="pvp-mini-pill bounty">👑 현상금 +$10</span>` : '',
+        me?.selfBounty ? `<span class="pvp-mini-pill bounty">👑 현상금 +$${PVP.GOLD_BOUNTY_BONUS}</span>` : '',
+        me?.selfBloodBet ? `<span class="pvp-mini-pill hex">🩸 혈투 서약</span>` : '',
         (me?.insuranceCharges || 0) > 0 ? `<span class="pvp-mini-pill def">🛡️ 보험 ×${me.insuranceCharges}</span>` : '',
         me?.freeJoker ? `<span class="pvp-mini-pill buff">🕶️ 무료 조커</span>` : '',
-        (me?.rerollTax || 0) > 0 ? `<span class="pvp-mini-pill hex">💸 리롤 +$${me.rerollTax}</span>` : ''
+        (me?.rerollTax || 0) > 0 ? `<span class="pvp-mini-pill hex">💸 리롤 +$${me.rerollTax}</span>` : '',
+        (me?.handSizePenalty || 0) > 0 ? `<span class="pvp-mini-pill hex">⛓️ 손패 -${me.handSizePenalty}</span>` : '',
+        (me?.multDrain || 0) > 0 ? `<span class="pvp-mini-pill hex">🩸 배수 -${me.multDrain}</span>` : ''
       ].join('');
 
       const oppStatus = opp?.phase === 'pvpWaiting'
@@ -667,8 +670,8 @@ export function startPvpSession(app, config) {
         <div class="pvp-backdrop" id="pvp-aug-bd">
           <div class="pvp-card wood-panel" role="dialog" aria-label="증강 선택">
             <div class="pvp-header">
-              <h2 class="pvp-title">✦ 앤티 ${st.ante} 증강 드래프트</h2>
-              <span class="pvp-status-pill">3장 중 1장 선택</span>
+              <h2 class="pvp-title">${st.ante === 1 ? '✦ 오프닝 증강 드래프트' : `✦ 앤티 ${st.ante} 증강 드래프트`}</h2>
+              <span class="pvp-status-pill">14종 중 3장 등장 · 택1</span>
             </div>
             <div class="pvp-augment-grid">
               ${choices.map(id => {
@@ -737,8 +740,12 @@ export function startPvpSession(app, config) {
         `기본 ${sd.base ?? '-'}`,
         `격차 ×${Number(sd.ratioMult || 1).toFixed(2)}`,
         sd.stakesMult > 1 ? `🔥 판돈 ×${sd.stakesMult}` : '',
-        sd.missedTarget ? '목표 미달 ×1.25' : ''
+        sd.missedTarget ? '목표 미달 ×1.25' : '',
+        (sd.bloodBetBonus || 0) > 0 ? `🩸 혈투 +${sd.bloodBetBonus} DMG` : ''
       ].filter(Boolean).map(t => `<span class="tt-tag">${t}</span>`).join('');
+
+      const winBonus = sd.winBonus || 0;
+      const hasWinPrizes = wonRound && (winBonus > 0 || (sd.potAwarded || 0) > 0 || (sd.bountyAwarded || 0) > 0);
 
       root.innerHTML = `
         <div class="pvp-backdrop" id="pvp-sd-bd">
@@ -775,8 +782,9 @@ export function startPvpSession(app, config) {
               </div>
             ` : ''}
 
-            ${wonRound && ((sd.potAwarded || 0) > 0 || (sd.bountyAwarded || 0) > 0) ? `
+            ${hasWinPrizes ? `
               <div class="pvp-notice" style="text-align:center">
+                ${winBonus > 0 ? `승리 보너스 <strong>+${formatMoney(winBonus)}</strong> ` : ''}
                 ${sd.potAwarded > 0 ? `판돈 상금 <strong>+${formatMoney(sd.potAwarded)}</strong> ` : ''}
                 ${sd.bountyAwarded > 0 ? `현상금 보너스 <strong>+${formatMoney(sd.bountyAwarded)}</strong>` : ''}
               </div>
@@ -792,7 +800,7 @@ export function startPvpSession(app, config) {
                 <button type="button" class="btn-casino btn-brass" id="pvp-sd-exit">타이틀로</button>
               ` : `
                 <button type="button" class="btn-casino btn-brass" id="pvp-sd-next" style="font-size:17px;padding:12px 26px">
-                  ${app.state?.pvp?.augmentPending ? '앤티 증강 선택하기 →' : '상점 정비로 이동 →'}
+                  ${app.state?.pvp?.augmentPending ? '증강 선택하기 →' : '상점 정비로 이동 →'}
                 </button>
               `}
             </div>

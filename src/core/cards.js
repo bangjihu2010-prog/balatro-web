@@ -1,7 +1,7 @@
 /**
  * ROYAL FLUSH — Playing Card Model, Deck Builders & Predicates
  */
-import { RANKS, RANK_CHIPS, SUITS, SUIT_COLOR_GROUP } from './constants.js';
+import { RANKS, RANK_CHIPS, SUITS, SUIT_COLOR_GROUP, SUIT_ORDER } from './constants.js';
 
 export function nextUid(state, prefix = 'id') {
   state.nextUid = (state.nextUid || 1) + 1;
@@ -132,4 +132,24 @@ export function refreshDebuffs(state) {
   for (const card of Object.values(state.cards || {})) {
     card.debuffed = isCardDebuffedByBoss(state, card);
   }
+}
+
+export function sortCardIds(state, ids, by = 'rank') {
+  const mode = by === 'suit' ? 'suit' : 'rank';
+  return (ids || []).slice().sort((aId, bId) => {
+    const a = state.cards?.[aId];
+    const b = state.cards?.[bId];
+    if (!a || !b) return 0;
+    const aStone = a.enhancement === 'stone';
+    const bStone = b.enhancement === 'stone';
+    if (aStone !== bStone) return aStone ? 1 : -1;
+    if (mode === 'suit') {
+      const sd = (SUIT_ORDER[a.suit] ?? 9) - (SUIT_ORDER[b.suit] ?? 9);
+      if (sd !== 0) return sd;
+      return (b.rank || 0) - (a.rank || 0);
+    }
+    const rd = (b.rank || 0) - (a.rank || 0);
+    if (rd !== 0) return rd;
+    return (SUIT_ORDER[a.suit] ?? 9) - (SUIT_ORDER[b.suit] ?? 9);
+  });
 }
