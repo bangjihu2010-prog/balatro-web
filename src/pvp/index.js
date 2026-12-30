@@ -595,19 +595,23 @@ export function startPvpSession(app, config) {
       const sent = Boolean(me?.flags?.pvpHexSentThisShop);
       const augBlocked = Boolean(me?.pvp?.augmentPending);
       const incoming = getMeSummary()?.incomingHexes || [];
+      const offeredIds = Array.isArray(me?.shop?.hexes) && me.shop.hexes.length > 0
+        ? me.shop.hexes
+        : PVP.HEX_DEFS.slice(0, 3).map(h => h.id);
+      const offeredHexes = offeredIds.map(id => PVP.HEX_MAP[id]).filter(Boolean);
 
       hostEl.innerHTML = `
         <div class="pvp-hex-bar">
           <div class="pvp-hex-head">
-            <span class="shop-section-label">⚔ 전술 방해 &amp; 현상금 (상점당 1회)</span>
+            <span class="shop-section-label">⚔ 전술 방해 &amp; 현상금 (랜덤 3종 · 상점당 1회)</span>
             <span style="font-size:11.5px;color:${incoming.length ? '#fca5a5' : 'var(--brass-300)'}">
               ${incoming.length
                 ? `경고! 상대 방해 예정: ${incoming.map(id => PVP.HEX_MAP[id]?.name || id).join(', ')}`
-                : (sent ? '이번 상점 전송 완료 ✓' : '다음 블라인드에 상대 견제 가능')}
+                : (sent ? '이번 상점 전송 완료 ✓' : '리롤 시 미전송 전술 3종도 교체됩니다')}
             </span>
           </div>
           <div class="pvp-hex-grid">
-            ${PVP.HEX_DEFS.map(h => {
+            ${offeredHexes.map(h => {
               const canBuy = !sent && !augBlocked && (me?.money || 0) >= h.cost;
               return `
                 <button type="button" class="pvp-hex-btn ${sent ? 'spent' : ''}" data-hex="${h.id}" ${canBuy ? '' : 'disabled'}>

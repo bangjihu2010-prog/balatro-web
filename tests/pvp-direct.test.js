@@ -8,6 +8,7 @@ import {
   pickSharedBossForAnte
 } from '../src/pvp/rtdb-engine.js';
 import { addJoker } from '../src/core/jokers.js';
+import * as PVP from '../src/core/pvp-rules.js';
 
 /**
  * In-memory RTDB simulator that faithfully mimics Firebase RTDB quirks:
@@ -232,8 +233,16 @@ test('Direct RTDB: Tactical Hexes via inbox, Ante 2 Attack Augment vs Insurance 
   stB = (await eng.submitAction('u_b', j.matchId, stB, meta, { type: 'pickAugment', augmentId: stB.pvp.augmentChoices[0] })).privateState;
   if (stB.phase === 'pack') stB = (await eng.submitAction('u_b', j.matchId, stB, meta, { type: 'packSkip' })).privateState;
 
-  // Player A sends `lead_weight` Tactical Hex to Player B
+  // Verify PvP shop offers exactly 3 random Tactical Hexes out of 8 and rejects unoffered hexes
+  assert.equal(stA.shop.hexes.length, 3);
+  const unofferedA = PVP.HEX_DEFS.map(x => x.id).find(id => !stA.shop.hexes.includes(id));
   stA.money = 25;
+  const badHex = await eng.submitAction('u_a', h.matchId, stA, meta, { type: 'buyHex', hexId: unofferedA });
+  assert.equal(badHex.ok, false);
+  assert.equal(badHex.error, 'HEX_NOT_OFFERED');
+
+  // Ensure lead_weight is offered and Player A sends it to Player B
+  stA.shop.hexes[0] = 'lead_weight';
   const hexRes = await eng.submitAction('u_a', h.matchId, stA, meta, { type: 'buyHex', hexId: 'lead_weight' });
   assert.equal(hexRes.ok, true);
   stA = hexRes.privateState;

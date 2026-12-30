@@ -267,7 +267,7 @@ export function createCardElement(kind, model, state = null, opts = {}) {
     inner.appendChild(frame);
   } else if (kind === 'pack') {
     const def = DATA.PACK_MAP[model.id] || { name: model.id, cat: 'buffoon', size: 'normal' };
-    const packSrc = getPackArtSrc(def.cat);
+    const packSrc = getPackArtSrc(model.id, def.cat);
     const frame = document.createElement('div');
     frame.className = `card-art-frame kind-pack pack-${def.cat} pack-size-${def.size || 'normal'}${packSrc ? ' full-bleed' : ''}`;
     if (packSrc) {

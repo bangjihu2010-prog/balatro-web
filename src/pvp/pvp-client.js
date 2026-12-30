@@ -630,7 +630,9 @@ export function runBotShop(session) {
 
     // 3. Tactical Hex (8 varieties)
     if (b.phase === 'shop' && b.ante >= 2 && !b.flags?.pvpHexSentThisShop) {
-      const hexPool = PVP.HEX_DEFS.map(h => h.id);
+      const hexPool = Array.isArray(b.shop?.hexes) && b.shop.hexes.length > 0
+        ? b.shop.hexes
+        : PVP.HEX_DEFS.map(h => h.id);
       const wantHex = isPro ? b.money >= 7 : (b.money >= 9 && b.blindIndex >= 1);
       if (wantHex) {
         const hexId = hexPool[(b.ante + b.blindIndex + b.jokers.length) % hexPool.length];

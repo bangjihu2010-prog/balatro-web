@@ -5,19 +5,16 @@
  * Booster Pack, Boss Medallion & Deck Back.
  */
 
+import { DATA } from '../core/index.js';
+
 const RANK_FILE = {
   2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 10: '10',
   11: 'J', 12: 'Q', 13: 'K', 14: 'A'
 };
 
 let manifest = {
-  jokers: new Set([
-    'baron', 'bloodstone', 'blueprint', 'brainstorm', 'bull', 'canio',
-    'cavendish', 'chicot', 'constell', 'dna', 'egg', 'greedy', 'gros_michel',
-    'hanging_chad', 'hologram', 'joker', 'lucky_cat', 'midas_mask', 'mime',
-    'misprint', 'perkeo', 'photograph', 'triboulet', 'vampire', 'yorick'
-  ]),
-  packs: new Set(['arcana']),
+  jokers: new Set(DATA.JOKERS.map(j => j.id)),
+  packs: new Set(DATA.PACKS.map(p => p.id)),
   consumables: new Set(),
   backs: new Set(),
   bosses: new Set(),
@@ -59,8 +56,9 @@ export function getJokerArtSrc(id) {
   return null;
 }
 
-export function getPackArtSrc(cat) {
-  if (manifest.packs.has(cat)) return `./assets/packs/${cat}.webp`;
+export function getPackArtSrc(packId, cat = null) {
+  if (packId && manifest.packs.has(packId)) return `./assets/packs/${packId}.webp`;
+  if (cat && manifest.packs.has(cat)) return `./assets/packs/${cat}.webp`;
   return null;
 }
 

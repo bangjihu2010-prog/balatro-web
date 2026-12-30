@@ -254,14 +254,24 @@ test('Full online flow: High-Roller Raise, Opening Augment, post-showdown shop, 
     }
   }
 
-  // Test Tactical Hexes in shop: p1 buys gold_bounty, p2 sends phantom_tax
+  // Test Tactical Hexes in shop: verify exactly 3 random hexes are offered, then p1 buys gold_bounty & p2 sends phantom_tax
   const p1AfterSd = await db.get(`matches/${matchId}/private/p1`);
+  assert.equal(p1AfterSd.shop.hexes.length, 3);
+  const unofferedP1 = PVP.HEX_DEFS.map(x => x.id).find(id => !p1AfterSd.shop.hexes.includes(id));
   p1AfterSd.money = 30;
   p1AfterSd.flags.pvpIncomingHexes = [];
   await db.set(`matches/${matchId}/private/p1`, p1AfterSd);
+  const notOfferedRes = await h.submitActionHandler('p1', { matchId, action: { type: 'buyHex', hexId: unofferedP1 } });
+  assert.equal(notOfferedRes.ok, false);
+  assert.equal(notOfferedRes.error, 'HEX_NOT_OFFERED');
+
+  p1AfterSd.shop.hexes = ['gold_bounty', 'lead_weight', 'tax_audit'];
+  await db.set(`matches/${matchId}/private/p1`, p1AfterSd);
   const p2AfterSd = await db.get(`matches/${matchId}/private/p2`);
+  assert.equal(p2AfterSd.shop.hexes.length, 3);
   p2AfterSd.money = 30;
   p2AfterSd.flags.pvpIncomingHexes = [];
+  p2AfterSd.shop.hexes = ['phantom_tax', 'flipped_draw', 'blood_bet'];
   await db.set(`matches/${matchId}/private/p2`, p2AfterSd);
 
   const bountyRes = await h.submitActionHandler('p1', { matchId, action: { type: 'buyHex', hexId: 'gold_bounty' } });
@@ -343,7 +353,9 @@ test('Local AI Sparring runs full deck-building loop (Raise -> Showdown -> Openi
   }
 
   // Buy Tactical Hex targeting bot and depart shop -> bot should receive active hex on its new blind!
+  assert.equal(session.me.shop.hexes.length, 3);
   session.me.money = 30;
+  session.me.shop.hexes[0] = 'lead_weight';
   const hRes = applySparringAction(session, { type: 'buyHex', hexId: 'lead_weight' });
   assert.equal(hRes.ok, true);
   assert.ok(session.bot.flags.pvpIncomingHexes.includes('lead_weight'));

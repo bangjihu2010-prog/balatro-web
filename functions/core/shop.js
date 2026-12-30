@@ -15,6 +15,7 @@ import {
   rollRandomJokerId, rollRandomPlanetId, rollRandomTarotId
 } from './consumables.js';
 import { openBoosterPack } from './packs.js';
+import { rollShopHexes } from './pvp-rules.js';
 
 export function applyPriceDiscount(state, rawPrice) {
   let mult = 1;
@@ -198,6 +199,7 @@ export function enterShop(state, events = []) {
     items,
     vouchers,
     packs,
+    hexes: state.mode === 'pvp' ? rollShopHexes(state, 3) : [],
     rerollCost: d6FreeReroll ? 0 : getBaseRerollCost(state),
     freeRerolls: mods.freeRerolls || 0
   };
@@ -226,6 +228,9 @@ export function rerollShop(state, events = []) {
     items.push(generateShopCardItem(state, false));
   }
   state.shop.items = items;
+  if (state.mode === 'pvp' && !state.flags?.pvpHexSentThisShop) {
+    state.shop.hexes = rollShopHexes(state, 3);
+  }
   events.push({ t: 'shopRefresh' });
   return null;
 }

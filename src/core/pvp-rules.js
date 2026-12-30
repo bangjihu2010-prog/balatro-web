@@ -233,6 +233,17 @@ export const AUGMENT_DEFS = [
 
 export const AUGMENT_MAP = Object.fromEntries(AUGMENT_DEFS.map(a => [a.id, a]));
 
+export const SHOP_HEX_COUNT = 3;
+
+export function rollShopHexes(state, count = SHOP_HEX_COUNT) {
+  const n = Math.min(HEX_DEFS.length, Math.max(1, Number(count) || SHOP_HEX_COUNT));
+  const stateLike = state?.rng
+    ? state
+    : { rng: { seed: `HEX_${Date.now()}`, baseHash: 1337, streams: {} } };
+  const shuffled = shuffle(stateLike, 'pvp_shop_hex', HEX_DEFS);
+  return shuffled.slice(0, n).map(h => h.id);
+}
+
 export function rollAugmentChoices(ante, alreadyPickedIds = [], rngContainer = null) {
   if (!AUGMENT_ANTES.includes(Number(ante))) return [];
   const used = new Set(Array.isArray(alreadyPickedIds) ? alreadyPickedIds : []);
@@ -322,6 +333,9 @@ export function applyBuyHex(actorInput, opponentInput, hexId) {
   const def = HEX_MAP[hexId];
   if (!def) {
     return { ok: false, error: 'INVALID_HEX', actor, opponent, events: [] };
+  }
+  if (Array.isArray(actor.shop?.hexes) && actor.shop.hexes.length > 0 && !actor.shop.hexes.includes(hexId)) {
+    return { ok: false, error: 'HEX_NOT_OFFERED', actor, opponent, events: [] };
   }
   if ((actor.money || 0) < def.cost) {
     return { ok: false, error: 'NOT_ENOUGH_MONEY', actor, opponent, events: [] };
