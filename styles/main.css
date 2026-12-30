@@ -687,7 +687,8 @@ body.crt-on::after {
   transition: transform 0.16s var(--ease-out-back);
 }
 .deck-pile:hover .deck-stack { transform: translateY(-4px) rotate(-1.5deg); }
-.deck-stack img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.deck-stack img,
+.deck-stack svg { width: 100%; height: 100%; object-fit: cover; display: block; }
 .deck-count {
   font-family: var(--font-num);
   font-size: 13px;

@@ -5,7 +5,7 @@
  */
 import { DATA, getConsumableDef, previewHand } from '../core/index.js';
 import { buildTooltipData, createCardElement } from '../render/cardView.js';
-import { createBlindChipSvg, createBossMedallionSvg } from '../render/cardArt.js';
+import { createBlindChipSvg, createBossMedallionSvg, createDeckBackSvg } from '../render/cardArt.js';
 import { enableRowDragReorder } from '../render/drag.js';
 import { formatMoney, formatMult, formatNumber } from './format.js';
 import { renderMarkup } from './markup.js';
@@ -162,7 +162,7 @@ export function renderRunScene(container, app) {
           </div>
 
           <div class="deck-pile" id="btn-deck-view" title="덱 전체 보기">
-            <div class="deck-stack"><img src="./assets/cards/card_back.webp" alt="덱" /></div>
+            <div class="deck-stack">${createDeckBackSvg(state.deckId)}</div>
             <div class="deck-count">${view.deckCount} / ${view.totalDeckCount}</div>
           </div>
         </div>
@@ -309,8 +309,8 @@ export function renderRunScene(container, app) {
   // Wire HUD & action buttons
   container.querySelector('#btn-play').addEventListener('click', () => app.playSelected());
   container.querySelector('#btn-discard').addEventListener('click', () => app.discardSelected());
-  container.querySelector('#btn-sort-rank').addEventListener('click', () => { sfx('card_slide'); app.dispatch({ type: 'sortHand', by: 'rank' }); });
-  container.querySelector('#btn-sort-suit').addEventListener('click', () => { sfx('card_slide'); app.dispatch({ type: 'sortHand', by: 'suit' }); });
+  container.querySelector('#btn-sort-rank').addEventListener('click', () => { sfx('sort'); app.dispatch({ type: 'sortHand', by: 'rank' }); });
+  container.querySelector('#btn-sort-suit').addEventListener('click', () => { sfx('sort'); app.dispatch({ type: 'sortHand', by: 'suit' }); });
   container.querySelector('#btn-deck-view').addEventListener('click', () => { sfx('button'); app.openRunInfo('deck'); });
   container.querySelector('#btn-run-info').addEventListener('click', () => { sfx('button'); app.openRunInfo('hands'); });
   container.querySelector('#btn-run-opts').addEventListener('click', () => { sfx('button'); app.openOptions(); });

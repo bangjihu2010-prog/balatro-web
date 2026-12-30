@@ -2,13 +2,9 @@
  * ROYAL FLUSH — Run Setup Screen (10-Deck Carousel, 8-Stake Chips & Seed Input)
  */
 import { DATA } from '../../core/index.js';
+import { createDeckBackSvg } from '../../render/cardArt.js';
 import { renderMarkup } from '../markup.js';
 import { sfx } from '../../audio/index.js';
-
-const DECK_SIGIL = {
-  red: '♥', blue: '♠', yellow: '$', green: '♣', checkered: '◈',
-  black: '♛', magic: '☾', ghost: '✧', abandoned: '∅', plasma: '◎'
-};
 
 export function renderSetup(container, app) {
   let deckIdx = Math.max(0, DATA.DECKS.findIndex(d => d.id === app.setup.deckId));
@@ -31,9 +27,7 @@ export function renderSetup(container, app) {
             <button type="button" class="btn-casino btn-dark" id="deck-prev" aria-label="이전 덱">‹</button>
             <div class="deck-preview">
               <div class="deck-back-art" style="border-color:${deck.accent}">
-                <img src="./assets/cards/card_back.webp" alt="" />
-                <div class="deck-back-tint" style="background:${deck.color}"></div>
-                <div class="deck-back-sigil">${DECK_SIGIL[deck.id] || '♠'}</div>
+                ${createDeckBackSvg(deck.id)}
               </div>
               <div class="deck-meta">
                 <div class="deck-name">${deck.name}</div>

@@ -53,14 +53,17 @@ export function showTooltip({ name, badge, badgeColor, desc, tags = [], meta = '
   node.classList.add('visible');
   node.setAttribute('aria-hidden', 'false');
 
-  // Position clamped inside viewport
+  // Position clamped inside viewport (keep clear of floating Sell/Use strip below rack cards)
   const rect = targetEl.getBoundingClientRect();
   const tw = node.offsetWidth || 240;
   const th = node.offsetHeight || 100;
+  const isRackCard = Boolean(targetEl.closest?.('#joker-rack, #cons-rack'));
   let left = rect.left + rect.width / 2 - tw / 2;
   let top = rect.top - th - 10;
 
-  if (top < 10) top = rect.bottom + 10;
+  if (top < 10) {
+    top = rect.bottom + (isRackCard ? 58 : 10);
+  }
   if (top + th > window.innerHeight - 10) top = window.innerHeight - th - 10;
   if (left < 10) left = 10;
   if (left + tw > window.innerWidth - 10) left = window.innerWidth - tw - 10;

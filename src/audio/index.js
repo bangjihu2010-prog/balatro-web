@@ -81,7 +81,27 @@ export function initAudio() {
   window.addEventListener('keydown', onGesture, { once: true, passive: true });
 }
 
+const HAPTIC_MAP = {
+  card_select: 8,
+  play: 14,
+  raise: [16, 30, 22],
+  xmult: 24,
+  hex_hit: [20, 40, 20],
+  showdown_win: [14, 30, 26],
+  showdown_lose: 32,
+  glass_break: [12, 20, 12]
+};
+
+export function haptic(pattern = 10) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch {}
+}
+
 export function sfx(name, opts = {}) {
+  if (HAPTIC_MAP[name]) haptic(HAPTIC_MAP[name]);
   if (muted || !ctx || ctx.state !== 'running') return;
   try {
     playSfx(ctx, sfxGain, reverbNode, noiseBuf, name, opts);

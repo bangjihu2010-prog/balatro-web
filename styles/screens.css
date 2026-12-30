@@ -164,6 +164,7 @@
   position: relative;
 }
 .deck-back-art img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0.48; }
+.deck-back-art svg { width: 100%; height: 100%; display: block; }
 .deck-back-tint { position: absolute; inset: 0; mix-blend-mode: color; opacity: 0.92; }
 .deck-back-sigil {
   position: absolute;

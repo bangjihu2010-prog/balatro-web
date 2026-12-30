@@ -5,8 +5,9 @@
  */
 import { DATA, describeJoker } from '../core/index.js';
 import {
-  createEngravedEmblemSvg, createJokerEmblemSvg,
-  getJokerArtSrc, getPlayingCardSrc
+  createDeckBackSvg, createJokerEmblemSvg, createPackArtSvg,
+  createPlanetArtSvg, createSpectralArtSvg, createTarotArtSvg, createVoucherArtSvg,
+  getJokerArtSrc, getPackArtSrc, getPlayingCardSrc
 } from './cardArt.js';
 import { escapeHtml } from '../ui/markup.js';
 import { hideTooltip, showTooltip } from '../ui/tooltip.js';
@@ -161,13 +162,20 @@ export function createCardElement(kind, model, state = null, opts = {}) {
   if (model?.edition) inner.classList.add(`ed-${model.edition}`);
 
   if (kind === 'playing') {
-    const img = document.createElement('img');
-    img.className = 'card-face-img';
-    img.src = getPlayingCardSrc(model);
-    img.alt = model.enhancement === 'stone' ? '석재 카드' : `${model.suit}${model.rank}`;
-    img.decoding = 'async';
-    img.draggable = false;
-    inner.appendChild(img);
+    if (model.faceDown && state?.deckId) {
+      const backFrame = document.createElement('div');
+      backFrame.className = 'card-art-frame full-bleed deck-back-face';
+      backFrame.innerHTML = createDeckBackSvg(state.deckId);
+      inner.appendChild(backFrame);
+    } else {
+      const img = document.createElement('img');
+      img.className = 'card-face-img';
+      img.src = getPlayingCardSrc(model);
+      img.alt = model.enhancement === 'stone' ? '석재 카드' : `${model.suit}${model.rank}`;
+      img.decoding = 'async';
+      img.draggable = false;
+      inner.appendChild(img);
+    }
 
     if (!model.faceDown && model.enhancement && ENH_SHORT[model.enhancement] && model.enhancement !== 'stone') {
       const eb = document.createElement('div');
@@ -189,11 +197,18 @@ export function createCardElement(kind, model, state = null, opts = {}) {
     }
   } else if (kind === 'joker') {
     if (model.faceDown) {
-      const img = document.createElement('img');
-      img.className = 'card-face-img';
-      img.src = './assets/cards/card_back.webp';
-      img.draggable = false;
-      inner.appendChild(img);
+      if (state?.deckId) {
+        const backFrame = document.createElement('div');
+        backFrame.className = 'card-art-frame full-bleed deck-back-face';
+        backFrame.innerHTML = createDeckBackSvg(state.deckId);
+        inner.appendChild(backFrame);
+      } else {
+        const img = document.createElement('img');
+        img.className = 'card-face-img';
+        img.src = './assets/cards/card_back.webp';
+        img.draggable = false;
+        inner.appendChild(img);
+      }
     } else {
       const def = DATA.JOKER_MAP[model.id] || { name: model.id, rarity: 'common' };
       const artSrc = getJokerArtSrc(model.id);
@@ -235,25 +250,33 @@ export function createCardElement(kind, model, state = null, opts = {}) {
   } else if (kind === 'tarot' || kind === 'planet' || kind === 'spectral') {
     const map = kind === 'tarot' ? DATA.TAROT_MAP : kind === 'planet' ? DATA.PLANET_MAP : DATA.SPECTRAL_MAP;
     const def = map[model.id] || { name: model.id };
-    const col = kind === 'tarot' ? '#dfb6ff' : kind === 'planet' ? '#7ce6f5' : '#9fb4ff';
-    const bg = kind === 'tarot' ? '#2c1147' : kind === 'planet' ? '#0d364d' : '#132066';
-    const glyph = kind === 'tarot' ? (def.numeral || '✦') : kind === 'planet' ? '♄' : '✧';
+    const artSvg = kind === 'tarot'
+      ? createTarotArtSvg(model.id, def.numeral || '✦')
+      : kind === 'planet'
+        ? createPlanetArtSvg(model.id)
+        : createSpectralArtSvg(model.id);
     const frame = document.createElement('div');
     frame.className = `card-art-frame kind-${kind}`;
-    frame.innerHTML = `<div class="proc-emblem">${createEngravedEmblemSvg(glyph, col, bg)}</div><div class="proc-banner">${escapeHtml(def.name)}</div>`;
+    frame.innerHTML = `<div class="proc-emblem">${artSvg}</div><div class="proc-banner">${escapeHtml(def.name)}</div>`;
     inner.appendChild(frame);
   } else if (kind === 'voucher') {
     const def = DATA.VOUCHER_MAP[model.id] || { name: model.id, tier: 1 };
     const frame = document.createElement('div');
-    frame.className = 'card-art-frame kind-voucher';
-    frame.innerHTML = `<div class="proc-emblem">${createEngravedEmblemSvg(def.tier === 2 ? '♛' : '◈', '#f7e7b4', '#4a2f0e')}</div><div class="proc-banner">${escapeHtml(def.name)}</div>`;
+    frame.className = `card-art-frame kind-voucher ${def.tier === 2 ? 'tier-2' : ''}`;
+    frame.innerHTML = `<div class="proc-emblem">${createVoucherArtSvg(model.id, def.tier || 1)}</div><div class="proc-banner">${escapeHtml(def.name)}</div>`;
     inner.appendChild(frame);
   } else if (kind === 'pack') {
-    const def = DATA.PACK_MAP[model.id] || { name: model.id, cat: 'buffoon' };
-    const glyphMap = { arcana: '☾', celestial: '✦', standard: '♠', buffoon: '♛', spectral: '⟁' };
+    const def = DATA.PACK_MAP[model.id] || { name: model.id, cat: 'buffoon', size: 'normal' };
+    const packSrc = getPackArtSrc(def.cat);
     const frame = document.createElement('div');
-    frame.className = `card-art-frame kind-pack pack-${def.cat}`;
-    frame.innerHTML = `<div class="proc-emblem">${createEngravedEmblemSvg(glyphMap[def.cat] || '★', '#f7e7b4', '#261016')}</div><div class="proc-banner">${escapeHtml(def.name)}</div>`;
+    frame.className = `card-art-frame kind-pack pack-${def.cat} pack-size-${def.size || 'normal'}${packSrc ? ' full-bleed' : ''}`;
+    if (packSrc) {
+      const sizePill = def.size === 'mega' ? '<span class="pack-size-pill mega">MEGA</span>'
+        : def.size === 'jumbo' ? '<span class="pack-size-pill jumbo">JUMBO</span>' : '';
+      frame.innerHTML = `<img class="card-face-img" src="${packSrc}" alt="${escapeHtml(def.name)}" decoding="async" draggable="false"/>${sizePill}<div class="proc-banner">${escapeHtml(def.name)}</div>`;
+    } else {
+      frame.innerHTML = `<div class="proc-emblem">${createPackArtSvg(def.cat, def.size || 'normal')}</div><div class="proc-banner">${escapeHtml(def.name)}</div>`;
+    }
     inner.appendChild(frame);
   }
 

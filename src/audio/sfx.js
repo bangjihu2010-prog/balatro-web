@@ -110,24 +110,65 @@ export function playSfx(ctx, bus, reverb, noiseBuf, name, opts = {}) {
       noiseBurst(0.14, 'lowpass', 1400, 0.8, 0.22);
       tone(210, 0.12, 'sine', 0.14, 0, 88);
       break;
+    case 'sort':
+      for (let i = 0; i < 4; i++) {
+        noiseBurst(0.032, 'bandpass', 2000 + i * 340, 2.0, 0.11, i * 0.022);
+        tone(420 + i * 95, 0.035, 'triangle', 0.06, i * 0.022, 540 + i * 95);
+      }
+      break;
     case 'chip': {
       const p = PENTATONIC[Math.min(PENTATONIC.length - 1, Math.floor((pitch - 1) * 4))] || pitch;
-      tone(980 * p * jitter, 0.065, 'sine', 0.2, 0, 1340 * p);
-      tone(2100 * p, 0.03, 'triangle', 0.09, 0, 1400 * p);
-      noiseBurst(0.025, 'highpass', 3600, 1.5, 0.09);
+      tone(980 * p * jitter, 0.07, 'sine', 0.21, 0, 1380 * p);
+      tone(2240 * p, 0.035, 'triangle', 0.1, 0, 1520 * p);
+      tone(490 * p, 0.05, 'sine', 0.08, 0.005);
+      noiseBurst(0.028, 'highpass', 3600, 1.6, 0.1);
       break;
     }
     case 'mult': {
       const p = Math.min(2.4, pitch);
-      tone(220 * p, 0.12, 'sawtooth', 0.14, 0, 440 * p);
-      tone(440 * p, 0.09, 'triangle', 0.18, 0.01, 620 * p);
+      tone(220 * p, 0.13, 'sawtooth', 0.13, 0, 440 * p);
+      tone(440 * p, 0.1, 'triangle', 0.19, 0.008, 660 * p);
+      tone(880 * p, 0.08, 'sine', 0.07, 0.02);
       break;
     }
     case 'xmult':
-      tone(95, 0.28, 'sine', 0.36, 0, 48);
-      tone(280 * pitch, 0.22, 'sawtooth', 0.16, 0, 560 * pitch);
-      tone(560 * pitch, 0.26, 'triangle', 0.2, 0.02, 880 * pitch);
-      noiseBurst(0.14, 'bandpass', 1600, 1.2, 0.18, 0.01);
+      tone(92, 0.32, 'sine', 0.38, 0, 44);
+      tone(280 * pitch, 0.24, 'sawtooth', 0.15, 0, 560 * pitch);
+      tone(560 * pitch, 0.28, 'triangle', 0.21, 0.02, 880 * pitch);
+      tone(1120 * pitch, 0.22, 'sine', 0.09, 0.04, 1480 * pitch);
+      noiseBurst(0.15, 'bandpass', 1600, 1.2, 0.18, 0.01);
+      break;
+    case 'raise':
+      noiseBurst(0.09, 'bandpass', 2600, 1.5, 0.22);
+      tone(180, 0.18, 'triangle', 0.24, 0, 110);
+      [523.25, 659.25, 783.99].forEach((f, i) => tone(f * pitch, 0.22, 'triangle', 0.15, 0.03 + i * 0.045));
+      break;
+    case 'hex_send':
+      noiseBurst(0.22, 'bandpass', 1400, 1.8, 0.2);
+      tone(580, 0.22, 'sawtooth', 0.11, 0, 210);
+      tone(880, 0.18, 'sine', 0.1, 0.04, 420);
+      break;
+    case 'hex_hit':
+      tone(120, 0.3, 'sawtooth', 0.16, 0, 68);
+      noiseBurst(0.18, 'highpass', 2800, 1.3, 0.22, 0.02);
+      tone(311, 0.22, 'triangle', 0.15, 0.04, 233);
+      break;
+    case 'augment_pick':
+      [523.25, 659.25, 783.99, 987.77, 1318.5].forEach((f, i) => {
+        tone(f, 0.34, 'triangle', 0.14, i * 0.055);
+        tone(f * 2, 0.2, 'sine', 0.05, i * 0.055 + 0.015);
+      });
+      break;
+    case 'showdown_win':
+      [392, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+        tone(f, 0.42, 'triangle', 0.18, i * 0.07);
+        tone(f * 1.5, 0.28, 'sine', 0.08, i * 0.07 + 0.02);
+      });
+      for (let i = 0; i < 4; i++) tone(1350 + i * 210, 0.16, 'sine', 0.09, 0.24 + i * 0.05);
+      break;
+    case 'showdown_lose':
+      tone(98, 0.36, 'sine', 0.34, 0, 52);
+      [293.66, 261.63, 220].forEach((f, i) => tone(f, 0.28, 'sawtooth', 0.1, i * 0.1, f * 0.92));
       break;
     case 'money':
       tone(1320 * jitter, 0.16, 'sine', 0.18, 0);

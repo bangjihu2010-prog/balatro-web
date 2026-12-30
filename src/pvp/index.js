@@ -481,7 +481,7 @@ export function startPvpSession(app, config) {
 
     bindActionButtons(container) {
       container.querySelector('#btn-pvp-raise')?.addEventListener('click', () => {
-        sfx('coin_shower');
+        sfx('raise');
         app.dispatch({ type: 'pvpRaise' });
       });
       container.querySelector('#btn-pvp-end-round')?.addEventListener('click', () => {
@@ -626,7 +626,7 @@ export function startPvpSession(app, config) {
 
       hostEl.querySelectorAll('[data-hex]').forEach(btn => {
         btn.addEventListener('click', () => {
-          sfx('tag');
+          sfx('hex_send');
           app.dispatch({ type: 'buyHex', hexId: btn.dataset.hex });
         });
       });
@@ -694,7 +694,7 @@ export function startPvpSession(app, config) {
 
       root.querySelectorAll('[data-aug]').forEach(btn => {
         btn.addEventListener('click', () => {
-          sfx('level_up');
+          sfx('augment_pick');
           root.innerHTML = '';
           app.dispatch({ type: 'pickAugment', augmentId: btn.dataset.aug });
         });
@@ -725,10 +725,10 @@ export function startPvpSession(app, config) {
       const wonMatch = sd.matchWinnerUid === uid;
 
       if (wonRound) {
-        sfx('blind_defeated');
+        sfx('showdown_win');
         fx.burst(window.innerWidth * 0.5, window.innerHeight * 0.4, 'confetti', 48);
       } else if (!isTie) {
-        sfx('xmult');
+        sfx('showdown_lose');
         fx.shake(0.55);
       }
 
