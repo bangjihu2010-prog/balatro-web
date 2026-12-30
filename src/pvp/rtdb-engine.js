@@ -484,6 +484,9 @@ export function createDirectPvpEngine(db, options = {}) {
 
   async function ensureMatchMeta(room) {
     const matchId = room.matchId;
+    const existing = await db.get(`pvpMatches/${matchId}/meta`);
+    if (existing) return existing;
+
     const now = nowFn();
     const initialMeta = {
       matchId,
@@ -502,8 +505,8 @@ export function createDirectPvpEngine(db, options = {}) {
       endReason: null,
       createdAt: room.startedAt || now
     };
-    const meta = await db.transaction(`pvpMatches/${matchId}/meta`, cur => cur || initialMeta);
-    return meta || initialMeta;
+    const meta = await db.transaction(`pvpMatches/${matchId}/meta`, cur => (cur ? undefined : initialMeta));
+    return meta || (await db.get(`pvpMatches/${matchId}/meta`)) || initialMeta;
   }
 
   async function initOrResumeFromRoom(uid, room) {
@@ -787,8 +790,8 @@ export function createDirectPvpEngine(db, options = {}) {
       resolvedAt: nowFn()
     };
 
-    const committed = await db.transaction(`pvpMatches/${matchId}/showdowns/${roundKey}`, cur => cur || sdRecord);
-    const finalSd = committed || sdRecord;
+    const committed = await db.transaction(`pvpMatches/${matchId}/showdowns/${roundKey}`, cur => (cur ? undefined : sdRecord));
+    const finalSd = committed || (await db.get(`pvpMatches/${matchId}/showdowns/${roundKey}`)) || sdRecord;
 
     if (finalSd.matchOver) {
       const optimisticFinished = {
